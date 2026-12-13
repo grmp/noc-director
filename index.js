@@ -219,10 +219,11 @@ function brief(s){
   if(s.opening)facts.seating=s.seed.pairs;
   if(s.admit)facts.arrival='Stage one new adult contestant now. Narrator alone invents identity and emits the complete NPC block.';
  }
- return '['+tag+'] Scene data only. Act only on observable facts and personal knowledge. '+JSON.stringify(facts).replace(/[{}]/g,c=>c==='{'?'(' : ')');
+ return 'Scene data only. Act only on observable facts and personal knowledge. '+JSON.stringify(facts).replace(/[{}]/g,c=>c==='{'?'(' : ')');
 }
 function inject(chat,s,user,hash){
- const msg=typeof s==='string'?s:brief(s);
+ const body=typeof s==='string'?s:brief(s);
+ const msg='['+tag+'] '+body+' [/'+tag+']';
  let pos=chat.length;while(pos&&chat[pos-1].is_user)pos--;
  chat.splice(pos,0,{name:'Director',mes:msg,content:msg,is_system:true,is_user:false,role:'system',extra:{type:'narrator'}});
  user.extra??={};
@@ -244,7 +245,7 @@ function notice(k){
 function fallback(base,prior,seed){
  const t=time(base);
  const facts={lastConfirmedTime:t.stamp,day:t.day,seating:prior?undefined:seed?.pairs};
- return '[NOC32_SCENE] '+JSON.stringify(facts)+' Continue from the actual chat. Infer elapsed time from the player action. Keep existing commitments. No new arrivals. At a natural break let another resident pursue a concrete goal. Preserve all NPC rules.';
+ return JSON.stringify(facts)+' Continue from the actual chat. Infer elapsed time from the player action. Keep existing commitments. No new arrivals. At a natural break let another resident pursue a concrete goal. Preserve all NPC rules.';
 }
 
 globalThis.nocDirector32=async function(chat,_limit,abort,type){

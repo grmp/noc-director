@@ -22,3 +22,11 @@ Einstellungen gelten für alle unterstützten Chats des SillyTavern-Benutzers. D
 ## Daten und Grenzen
 
 Das gewählte Modell erhält die Spielprämisse und Figurenübersicht aus der Karte, die aktuelle Simulation und einen begrenzten Chatabschnitt. Der Spielstand in den Nachrichtenmetadaten kann beim Export sichtbar sein. Die Extension speichert keine API-Schlüssel. VectFox und der NPC-Importer bleiben separat. Die Vorab-Simulation kann bei einer abgebrochenen Hauptantwort einen bereits geplanten Schritt enthalten. Kein Live-Nachweis für deine Kombination aus Anbieter, VectFox und SillyTavern. Bei Problemen zunächst auf aktive Verbindung zurückschalten oder die Vorversion wiederherstellen.
+
+### VectFox / RegEx history filter
+
+Apply to historical message text before chunking, excluding the current Director system prompt and saved metadata. Replace all matches with an empty string (global flag):
+
+    /\[NOC32_SCENE\](?:(?!\[\/?NOC32_SCENE\])[\s\S])*\[\/NOC32_SCENE\]/g
+
+For fields accepting a bare pattern, omit the outer slashes and enable global replacement separately. The filter leaves unmatched legacy markers intact. Do not extend matches to the end of a message.

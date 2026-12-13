@@ -12,6 +12,12 @@ async function run(type='normal',fail=false){
  let copy=structuredClone(chat),aborted=false;
  await nocDirector32(copy,10000,()=>aborted=true,type);assert.equal(aborted,fail);
  let m=copy.find(r=>r.mes.startsWith('[NOC32_SCENE]'))?.mes||'';
+ if(m){
+  const filter=/\[NOC32_SCENE\](?:(?!\[\/?NOC32_SCENE\])[\s\S])*\[\/NOC32_SCENE\]/g;
+  assert.equal(('before'+m+'middle'+m+'after').replace(filter,''),'beforemiddleafter');
+  assert.equal(('[NOC32_SCENE] legacy\n'+m).replace(filter,''),'[NOC32_SCENE] legacy\n');
+  assert.equal(chat.findLast(x=>x.is_user).extra.noc33Instruction.text,m);
+ }
  assert(!m.includes('PRIVATE'));return m
 }
 (async()=>{
