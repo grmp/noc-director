@@ -1,7 +1,7 @@
 /* NOC 3.2. SillyTavern single-character Chat Completion only. No external fetch or credentials. */
 (()=>{
 'use strict';
-const defaults={enabled:true,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
+const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
 const config=c=>({...defaults,...c.extensionSettings?.nocDirector33});
 const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
 const target=c=>{
@@ -14,25 +14,135 @@ function directive(o,c){
  const lore=source.split('<continuity>')[0].replaceAll('{{user}}','Player').slice(0,8000);
  return policy.replace('half hour',o.npcs+' minutes').replace('120 cumulative minutes',o.ratings+' cumulative minutes')+'\nWorld reference only:\n'+lore;
 }
-async function request(c,o,system,prompt,limit=o.tokens){
+async function request(c,o,system,prompt,limit=o.tokens,trace){
  if(o.debug)console.debug('[Director] request',{fixed:!!o.profile,limit,chars:prompt.length});
  if(!o.profile){
   if(c.mainApi!=='openai')throw problem('Select Chat Completion');
+  if(trace)trace.started=performance.now();
   return c.generateRaw({systemPrompt:system,prompt,responseLength:limit,trimNames:false});
  }
  const profile=profiles(c).find(p=>p.id===o.profile);
  if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profile or Connection Manager unavailable');
+ if(trace)trace.started=performance.now();
  const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false});
  if(!result?.content?.trim())throw problem('The profile returned an empty response');
  return result.content;
 }
 const encode=v=>JSON.stringify(v,(_,x)=>typeof x==='string'?norm(x):x);
+const traces=[];
+let activeTrace=null;
+function resetTraces(){
+ activeTrace=null;
+ traces.length=0;
+ document.getElementById('noc-inspector')?.remove();
+}
+function stats(state,clock){
+ const t=time(state?.clock??clock);
+ return ['Day '+t.day+' · '+t.stamp.slice(11),state?.data?.place,state?.data?.here,state?.data?.rating];
+}
+function traceTurn(c,user,type,called){
+ if(!config(c).inspector||!target(c)||!config(c).enabled||!user||ooc(user.mes))return null;
+ const turn=c.chat.filter(x=>x.is_user&&!x.is_system).length;
+ if(!activeTrace||activeTrace.user!==user||activeTrace.called){
+  activeTrace={user,turn,type,called:false,key:c.getCurrentChatId()};
+  traces.unshift(activeTrace);
+  if(traces.length>10)traces.pop();
+ }
+ if(called)Object.assign(activeTrace,{called,type:type||'normal'});
+ return activeTrace;
+}
+function renderInspector(bar){
+ if(!config(SillyTavern.getContext()).inspector)return;
+ let pane=bar.querySelector('#noc-inspector');
+ if(!pane){
+  pane=document.createElement('details');
+  pane.id='noc-inspector';
+  pane.innerHTML='<summary style="cursor:pointer">Turn Inspector</summary><div style="max-height:34vh;overflow:auto;user-select:text"><select aria-label="Recorded turns"></select><pre style="white-space:pre-wrap"></pre></div>';
+  bar.append(pane);
+  pane.ontoggle=()=>{if(pane.open)renderInspector(bar)};
+ }
+ if(!pane.open)return;
+ const list=pane.querySelector('select'),body=list.parentElement;
+ if(!traces.includes(pane.selectedTrace))pane.selectedTrace=null;
+ const t=pane.selectedTrace||traces[0];
+ list.replaceChildren(...traces.map((r,i)=>new Option('Turn '+r.turn+' · '+r.type+(i?'':' · latest'),String(i))));
+ list.onchange=()=>{pane.selectedTrace=list.selectedIndex?traces[list.selectedIndex]:null;renderInspector(bar)};
+ list.selectedIndex=traces.indexOf(t);
+ const summary=body.querySelector('pre');
+ if(!t)summary.textContent='Waiting for the next in-game turn.';
+ else{
+  const result=[
+   ['Interceptor',t.called?'Called':'Not observed'],['Director request',t.started?'Called':'Not observed'],
+   ['Director response',t.elapsed!=null?t.elapsed+' ms':'Not observed'],['Validation',t.validation],
+   ['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
+   ['Pre-send prompt',t.prompt],['Narrator reply',t.reply]
+  ];
+  summary.textContent=result.map(([k,v])=>k+' · '+(v||'Unverified')).join('\n');
+  if(t.before&&t.after)summary.textContent+='\n\n'+['Time','Location','Nearby','Rating'].map((k,i)=>k+' · '+(t.before[i]??'—')+' → '+(t.after[i]??'—')).join('\n');
+ }
+ for(const [key,title] of Object.entries({input:'Director input',output:'Director output',injection:'Narrator injection',error:'Errors'})){
+  let block=body.querySelector('[data-part="'+key+'"]');
+  if(!block){
+   block=document.createElement('details');block.dataset.part=key;
+   block.innerHTML='<summary></summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
+   block.firstChild.textContent=title;body.append(block);
+  }
+  block.lastChild.textContent=t?.[key]??'—';
+ }
+}
+function observeTurns(c){
+ const on=(key,fn)=>{
+  const event=c.eventTypes?.[key];
+  if(event)c.eventSource?.on(event,(...args)=>{
+   try{fn(SillyTavern.getContext(),...args)}catch{console.warn('[Director] Inspector event unavailable')}
+  });
+ };
+ on('CHAT_CHANGED',resetTraces);
+ on('MESSAGE_SENT',(ctx,id)=>{
+  const user=ctx.chat[id];
+  if(user?.is_user&&!user.is_system)traceTurn(ctx,user,'normal',false);
+ });
+ on('CHAT_COMPLETION_SETTINGS_READY',(ctx,data)=>{
+  const t=activeTrace;
+  if(!t||t.prompt||t.key!==ctx.getCurrentChatId()||data?.type!==t.type||!Array.isArray(data.messages)||!data.messages.length)return;
+  const parts=data.messages.flatMap(m=>Array.isArray(m?.content)?m.content.map(x=>x?.text):[m?.content]);
+  if(ctx.chat.findLast(x=>x.is_user&&!x.is_system)!==t.user||!t.injection||!parts.some(x=>typeof x==='string'))return;
+  const found=x=>typeof x==='string'&&x.includes(t.injection);
+  t.prompt=parts.some(found)?'Exact match':parts.every(x=>typeof x==='string')?'Missing or changed':'Unverified';
+  updateBar();
+ });
+ on('MESSAGE_RECEIVED',(ctx,id,type)=>{
+  const t=activeTrace,r=ctx.chat[id];
+  if(!t||t.key!==ctx.getCurrentChatId()||!r||r.is_user||r.is_system||type==='first_message'||!r.mes?.trim())return;
+  if(ctx.chat.slice(0,id).findLast(x=>x.is_user&&!x.is_system)!==t.user)return;
+  t.reply='Received';activeTrace=null;updateBar();
+ });
+ on('GENERATION_STOPPED',()=>{activeTrace=null;updateBar()});
+}
+const reviewStatus=new WeakMap();
+function updateBar(){
+ if(typeof document==='undefined')return;
+ try{refreshScene()}catch{console.warn('[Director] Could not refresh scene bar')}
+}
 function sceneState(c){
  const rows=c.chat.filter(x=>!x.is_system),fp=fingerprint(rows);
  const i=rows.findLastIndex((x,j)=>x.is_user&&x.extra?.[memo]?.hash===fp[j]);
  const idx=rows.findLastIndex(x=>x.is_user);
  const last=rows[idx]?.extra?.noc33Instruction;
- return {rows,s:rows[i]?.extra?.[memo],instruction:last&&last.hash===fp[idx]?last.text:null};
+ const current=last&&last.hash===fp[idx]?last:null;
+ const user=rows[idx],state=rows[i]?.extra?.[memo];
+ const turn=rows.reduce((n,r)=>n+Number(!!r.is_user),0);
+ const live=reviewStatus.get(user);
+ let status='Opening';
+ if(user){
+  if(ooc(user.mes))status='OOC · paused';
+  else if(live?.hash===fp[idx])status=live.label;
+  else if(i===idx)status=current?.mode||(state.fast?'Short turn':'Reviewed');
+  else status=current?.mode||(current?'Review failed':'No update');
+  if(i!==idx)status+=state?' · Previous state':' · Opening values';
+  status='Turn '+turn+' · '+status;
+ }
+ return {rows,s:state,instruction:current?.text,status};
 }
 function snapshot(c){
  if(!target(c))throw problem('Open a single-character NO OFF-CAMERA chat first.');
@@ -54,10 +164,11 @@ function refreshScene(){
   bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Last Director instruction</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
   chat.before(bar);
  }
- const {rows,s:state,instruction}=sceneState(c);
+ renderInspector(bar);
+ const {rows,s:state,instruction,status}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
  const t=time(clock),here=state?.data?.here;
- bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · '+(state?'Last review':'Opening');
+ bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · ' +status;
  bar.querySelector('pre').textContent=instruction||'No recorded instruction for this turn.';
 }
 const progressViews=new Set();
@@ -65,8 +176,8 @@ function dismissProgress(){
  for(const view of progressViews)view.remove();
  progressViews.clear();
 }
-async function review(c,o,system,prompt,preview=false){
- if(!o.progress||typeof document==='undefined'||!document.body)return request(c,o,system,prompt);
+async function review(c,o,system,prompt,preview=false,trace){
+ if(!o.progress||typeof document==='undefined'||!document.body)return request(c,o,system,prompt,o.tokens,trace);
  const view=document.createElement('div');
  view.setAttribute('role','status');
  view.className='noc-review-progress';
@@ -78,7 +189,7 @@ async function review(c,o,system,prompt,preview=false){
  view.append(label,meter);
  progressViews.add(view);
  document.body.append(view);
- try{return await request(c,o,system,prompt)}
+ try{return await request(c,o,system,prompt,o.tokens,trace)}
  finally{view.remove();progressViews.delete(view)}
 }
 function mount(){
@@ -94,7 +205,8 @@ function mount(){
  function save(k,value){
   const c=get();c.extensionSettings.nocDirector33={...config(c),[k]:value};c.saveSettingsDebounced();
   out.textContent='Saved';
-  if(k==='enabled')refreshScene();
+  if((k==='enabled'||k==='inspector')&&!value)resetTraces();
+  if(k==='enabled'||k==='inspector')refreshScene();
   if(!value&&(k==='progress'||k==='enabled'))dismissProgress();
  }
  function field(k,label,values){
@@ -109,6 +221,7 @@ function mount(){
   };
  }
  field('enabled','Enable Director');
+ field('inspector','Turn Inspector (last 10 runs, session only · spoilers)');
  field('progress','Show progress popup');
  field('profile','Connection Profile',{});
  field('tokens','Output tokens',[512,16000]);
@@ -157,11 +270,12 @@ function mount(){
  button('Clear display',()=> '');
  panel.append(out);
  const context=get();
+ observeTurns(context);
  for(const key of ['CHAT_CHANGED','GENERATION_STOPPED']){
   const event=context.eventTypes?.[key];
   if(event)context.eventSource?.on(event,dismissProgress);
  }
- for(const key of ['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_EDITED','MESSAGE_SWIPED','GENERATION_ENDED']){
+ for(const key of ['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_EDITED','MESSAGE_SWIPED','USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','GENERATION_ENDED']){
   const event=context.eventTypes?.[key];
   if(event)context.eventSource?.on(event,()=>{
    if(key==='CHAT_CHANGED')document.getElementById('noc33-scene')?.remove();
@@ -248,14 +362,20 @@ function brief(s){
  }
  return 'Scene data only. Act only on observable facts and personal knowledge. '+JSON.stringify(facts).replace(/[{}]/g,c=>c==='{'?'(' : ')');
 }
-function inject(chat,s,user,hash){
+function inject(chat,s,user,hash,mode='Cached',trace){
  const body=typeof s==='string'?s:brief(s);
  const msg='['+tag+'] '+body+' [/'+tag+']';
  let pos=chat.length;while(pos&&chat[pos-1].is_user)pos--;
  chat.splice(pos,0,{name:'Director',mes:msg,content:msg,is_system:true,is_user:false,role:'system',extra:{type:'narrator'}});
  user.extra??={};
- user.extra.noc33Instruction={hash,text:msg};
- if(typeof document!=='undefined')setTimeout(refreshScene,0);
+ user.extra.noc33Instruction={hash,text:msg,mode};
+ if(trace){
+  trace.injection=msg;
+  trace.mode=mode;
+  trace.after=typeof s==='string'?trace.before:stats(s);
+ }
+ reviewStatus.delete(user);
+ updateBar();
 }
 const ooc=s=>/^\s*(?:\/ooc\b|ooc\s*:|\(\([\s\S]*\)\)\s*$|\[\[[\s\S]*\]\]\s*$)/i.test(s);
 function report(reason){
@@ -284,6 +404,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
  if(['swipe','regenerate'].includes(type)&&!rows.at(-1)?.is_user)rows.pop();
  const idx=rows.findLastIndex(r=>r.is_user),u=rows[idx];
  if(!u||ooc(u.mes))return;
+ const trace=traceTurn(ctx,u,type,true);
  const key=ctx.getCurrentChatId(), start=ctx.characterId;
  const fp=fingerprint(rows.slice(0,idx+1));
  const fresh=()=>{const c=SillyTavern.getContext();return c.characterId===start&&c.getCurrentChatId()===key&&c.chat.filter(r=>!r.is_system)[idx]===u&&fingerprint(c.chat.filter(r=>!r.is_system).slice(0,idx+1))[idx]===fp[idx]};
@@ -294,16 +415,19 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   seed=m.seed;
   if(m.hash!==fp[j])continue;
   if(j===idx){
-   inject(chat,type==='continue'||idx<rows.length-1?{...m,fast:true}:m,u,fp[idx]);
+   if(trace)trace.before=stats(m);
+   inject(chat,type==='continue'||idx<rows.length-1?{...m,fast:true}:m,u,fp[idx],'Cached',trace);
    return;
   }
   prior=m;at=j;break;
  }
  if(type==='continue'||idx<rows.length-1)return;
  if(pending){abort(true);return}
- if(!o.profile&&ctx.mainApi!=='openai'){report('Chat Completion required');abort(true);return}
+ if(!o.profile&&ctx.mainApi!=='openai'){if(trace){trace.error='Chat Completion required';updateBar()}report('Chat Completion required');abort(true);return}
  pending=true;
+ const mark=label=>{reviewStatus.set(u,{hash:fp[idx],label});updateBar()};
  const base=prior?.clock??opening(rows[0]?.mes);
+ if(trace)trace.before=stats(prior,base);
  try{
   seed=prior?.seed||seed||rows[0]?.extra?.nocSeed32||{pairs:pairs(Number.isInteger(opt?.pairIndex)?opt.pairIndex:random(120)),dates:draws[random(20)]};
   const s=String(u.mes||'').trim();
@@ -315,9 +439,14 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    state={...prior,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
    const payload={previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),minutesHint:hint,plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
-   const raw=await review(ctx,o,directive(o,ctx),encode(payload));
-   if(!fresh()){abort(true);return}
+   mark('Reviewing…');
+   const system=directive(o,ctx),prompt=encode(payload);
+   if(trace)trace.input=system+'\n\n'+prompt;
+   const raw=await review(ctx,o,system,prompt,false,trace);
+   if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
+   if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
    const data=validate(raw);
+   if(trace)trace.validation='Passed';
    const clock=base+data.minutes,day=time(clock).day;
    const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
@@ -326,18 +455,23 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    if(admit)used.push(day);
    state={clock,review:clock,fast:false,opening:!prior,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
   }
-  if(!fresh()){abort(true);return}
+  if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
   if(rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed} u.extra??={};u.extra[memo]=state;
-  inject(chat,state,u,fp[idx]);if(o.alerts==="all")notice(key);
+  inject(chat,state,u,fp[idx],light?'Short turn · +1 min':'Reviewed · +'+state.data.minutes+' min',trace);if(o.alerts==="all")notice(key);
  }catch(err){
+  if(trace){
+   if(trace.elapsed!=null&&!trace.validation)trace.validation='Failed';
+   trace.error=err.publicMessage||(trace.validation==='Failed'?(err.name==='SyntaxError'?'Invalid JSON':err.message):'Request interrupted or failed');
+  }
   if(!fresh()||err?.name==='AbortError'||/abort|cancelled/i.test(err?.message||'')){abort(true);return}
   if(err.publicMessage)globalThis.toastr?.warning(err.publicMessage);
-  if(!o.soft){report(err.name);abort(true);return}
+  const reason=err.name==='SyntaxError'?'Invalid JSON':/^(Invalid (field |minutes$|entry$|rating$)|Unsafe scene field )/.test(err.message)?'Invalid scene data':'Request failed';
+  if(!o.soft){mark(reason);report(err.name);abort(true);return}
   retry.add(u);
   if(seed&&rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
-  inject(chat,fallback(base,prior,seed),u,fp[idx]);
+  inject(chat,fallback(base,prior,seed),u,fp[idx],reason+' · Fallback',trace);
   console.warn('[NOC32] Review skipped',err?.name);
   globalThis.toastr?.warning('Director • Simulation skipped. Director will retry next turn.');
- }finally{pending=false}
+ }finally{pending=false;if(reviewStatus.get(u)?.label==='Reviewing…')mark('Review interrupted')}
 };
 })();
