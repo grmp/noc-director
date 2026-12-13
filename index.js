@@ -1,7 +1,7 @@
 /* NOC 3.2. SillyTavern single-character Chat Completion only. No external fetch or credentials. */
 (()=>{
 'use strict';
-const defaults={enabled:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
+const defaults={enabled:true,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
 const config=c=>({...defaults,...c.extensionSettings?.nocDirector33});
 const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
 const target=c=>{
@@ -17,13 +17,13 @@ function directive(o,c){
 async function request(c,o,system,prompt,limit=o.tokens){
  if(o.debug)console.debug('[Director] request',{fixed:!!o.profile,limit,chars:prompt.length});
  if(!o.profile){
-  if(c.mainApi!=='openai')throw problem('Chat Completion auswählen');
+  if(c.mainApi!=='openai')throw problem('Select Chat Completion');
   return c.generateRaw({systemPrompt:system,prompt,responseLength:limit,trimNames:false});
  }
  const profile=profiles(c).find(p=>p.id===o.profile);
- if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profil oder Connection Manager fehlt');
+ if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profile or Connection Manager unavailable');
  const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false});
- if(!result?.content?.trim())throw problem('Leere Profilantwort');
+ if(!result?.content?.trim())throw problem('The profile returned an empty response');
  return result.content;
 }
 const encode=v=>JSON.stringify(v,(_,x)=>typeof x==='string'?norm(x):x);
@@ -35,9 +35,9 @@ function sceneState(c){
  return {rows,s:rows[i]?.extra?.[memo],instruction:last&&last.hash===fp[idx]?last.text:null};
 }
 function snapshot(c){
- if(!target(c))throw problem('Zuerst NO OFF-CAMERA im Einzelchat öffnen.');
+ if(!target(c))throw problem('Open a single-character NO OFF-CAMERA chat first.');
  const result=sceneState(c);
- if(!result.s)throw problem('Noch kein gespeicherter Stand. Zuerst eine Spielnachricht senden.');
+ if(!result.s)throw problem('No saved state yet. Send an in-game message first.');
  return result;
 }
 function refreshScene(){
@@ -51,89 +51,116 @@ function refreshScene(){
   bar=document.createElement('section');
   bar.id='noc33-scene';
   bar.style.cssText='flex:none;padding:6px 12px;font-size:.9em;border-bottom:1px solid currentColor;overflow-wrap:anywhere';
-  bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Letzte Director-Anweisung</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
+  bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Last Director instruction</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
   chat.before(bar);
  }
  const {rows,s:state,instruction}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
  const t=time(clock),here=state?.data?.here;
- bar.firstElementChild.textContent='Tag '+t.day+' · '+t.stamp.slice(11)+' Uhr · In der Nähe: '+(here==='-'?'Niemand':here||'unbekannt')+' · '+(state?'Stand der Regie':'Startwert');
- bar.querySelector('pre').textContent=instruction||'Für diesen Spielzug liegt keine aufgezeichnete Anweisung vor.';
+ bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · '+(state?'Last review':'Opening');
+ bar.querySelector('pre').textContent=instruction||'No recorded instruction for this turn.';
+}
+const progressViews=new Set();
+function dismissProgress(){
+ for(const view of progressViews)view.remove();
+ progressViews.clear();
+}
+async function review(c,o,system,prompt,preview=false){
+ if(!o.progress||typeof document==='undefined'||!document.body)return request(c,o,system,prompt);
+ const view=document.createElement('div');
+ view.setAttribute('role','status');
+ view.className='noc-review-progress';
+ view.style.cssText='position:fixed;top:calc(var(--topBarBlockSize, 48px) + 10px);left:50%;transform:translateX(-50%);z-index:3000;pointer-events:none;width:min(22rem,90vw);padding:10px 14px;border:1px solid var(--SmartThemeBorderColor);border-radius:10px;background:var(--SmartThemeBlurTintColor,#222);backdrop-filter:blur(12px);color:var(--SmartThemeBodyColor);box-shadow:0 3px 12px var(--SmartThemeShadowColor);';
+ const label=preview?'Director · Running preview…':'Director · Reviewing scene…';
+ const meter=document.createElement('progress');
+ meter.setAttribute('aria-label',label);
+ meter.style.cssText='display:block;width:100%;height:8px;margin-top:6px;accent-color:var(--SmartThemeQuoteColor)';
+ view.append(label,meter);
+ progressViews.add(view);
+ document.body.append(view);
+ try{return await request(c,o,system,prompt)}
+ finally{view.remove();progressViews.delete(view)}
 }
 function mount(){
  const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
  if(document.getElementById('noc33'))return;
  if(!host){if((mount.tries=(mount.tries||0)+1)<30)setTimeout(mount,500);return}
- const get=()=>SillyTavern.getContext(),box=document.createElement('details');
+ const get=()=>SillyTavern.getContext(),box=document.createElement('div');
  box.id='noc33';box.className='inline-drawer';
- box.innerHTML='<summary style="cursor:pointer;padding:12px 0"><b>NO OFF-CAMERA · Director 3.3</b></summary><div style="display:grid;gap:8px"></div>';
+ box.innerHTML='<div class="inline-drawer-toggle inline-drawer-header"><b>NO OFF-CAMERA · Director</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px"></div></div>';
  host.append(box);
- const panel=box.lastElementChild,fields={},out=document.createElement('pre');
+ const panel=box.lastElementChild.firstElementChild,fields={},out=document.createElement('pre');
  out.style.cssText='max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.9em';
  function save(k,value){
   const c=get();c.extensionSettings.nocDirector33={...config(c),[k]:value};c.saveSettingsDebounced();
-  out.textContent='Gespeichert';
+  out.textContent='Saved';
   if(k==='enabled')refreshScene();
+  if(!value&&(k==='progress'||k==='enabled'))dismissProgress();
  }
  function field(k,label,values){
   const line=document.createElement('label'),el=document.createElement(values&&!Array.isArray(values)?'select':'input');
   fields[k]=el;line.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';line.append(label,el);panel.append(line);
-  if(!values)el.type='checkbox';
-  else if(Array.isArray(values)){el.type='number';[el.min,el.max]=values;el.style.width='7em'}
-  else{el.style.maxWidth='60%';for(const [v,t] of Object.entries(values))el.add(new Option(t,v))}
+  if(!values){el.type='checkbox';line.className='checkbox_label';line.style.justifyContent='flex-start';line.prepend(el)}
+  else if(Array.isArray(values)){el.className='text_pole';el.type='number';[el.min,el.max]=values;el.style.width='7em'}
+  else{el.style.cssText='min-width:0;max-width:55%';for(const [v,t] of Object.entries(values))el.add(new Option(t,v))}
   el.onchange=()=>{
    if(el.type==='number')el.value=String(Math.max(+el.min,Math.min(+el.max,Math.round(el.valueAsNumber||defaults[k]))));
    save(k,el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value);
   };
  }
- field('enabled','Director aktiv');
+ field('enabled','Enable Director');
+ field('progress','Show progress popup');
  field('profile','Connection Profile',{});
- field('tokens','Ausgabetokens',[512,16000]);
- field('interval','Simulation',{auto:'Automatisch',always:'Jeder Spielzug'});
- field('skip','Kurze Dialogzüge überspringen',[0,8]);
- field('history','Chatnachrichten',[2,50]);
- field('ratings','Quotenprüfung (Spielminuten)',[15,1440]);
- field('npcs','NPC-Aktivität (Spielminuten)',[5,720]);
- field('soft','Bei Fehler weiterspielen');
- field('debug','Debug in Browserkonsole');
- field('alerts','Meldungen',{errors:'Nur Fehler',all:'Auch Aktivierung'});
+ field('tokens','Output tokens',[512,16000]);
+ field('interval','Simulation',{auto:'Automatic',always:'Every turn'});
+ field('skip','Short turns to skip',[0,8]);
+ field('history','History messages',[2,50]);
+ field('ratings','Ratings interval (game minutes)',[15,1440]);
+ field('npcs','NPC activity (game minutes)',[5,720]);
+ field('soft','Continue on error');
+ field('debug','Log debug details to console');
+ field('alerts','Notifications',{errors:'Errors only',all:'Include activation'});
  function refresh(){
   const o=config(get()),p=fields.profile;
-  p.replaceChildren(new Option('Aktive Verbindung',''));
+  p.replaceChildren(new Option('Active connection',''));
   for(const item of profiles(get()))p.add(new Option(item.name+' · '+item.model,item.id));
-  if(o.profile&&![...p.options].some(x=>x.value===o.profile))p.add(new Option('Profil fehlt',o.profile));
+  if(o.profile&&![...p.options].some(x=>x.value===o.profile))p.add(new Option('Missing profile',o.profile));
   for(const [k,e] of Object.entries(fields))if(e.type==='checkbox')e.checked=o[k];else e.value=o[k];
  }
- box.ontoggle=()=>{out.textContent='';if(box.open)refresh()};refresh();
- const note=document.createElement('small');note.textContent='Profil gilt nur für den Director. Test und Vorschau senden je eine Anfrage. Vorschau ohne Speicherung. Spielstand enthält Spoiler.';panel.append(note);
+ box.firstElementChild.addEventListener('click',()=>{out.textContent='';refresh()});refresh();
+ const note=document.createElement('small');note.textContent='The profile applies only to Director. Tests and previews each send one request. Previews are never saved. Both preview and state may reveal spoilers.';panel.append(note);
  let busy=false;
  function button(label,fn){
   const b=document.createElement('button');b.type='button';b.textContent=label;b.className='menu_button';b.style.width='100%';panel.append(b);
   b.onclick=async()=>{
-   if(busy||pending){out.textContent='Anfrage läuft bereits.';return}
+   if(busy||pending){out.textContent='A request is already in progress.';return}
    const c=get(),id=c.getCurrentChatId();busy=true;out.textContent='…';
-   try{const t=await fn(c,config(c));out.textContent=get().getCurrentChatId()===id?t:'Chat gewechselt.'}
-   catch(e){out.textContent=e.publicMessage||'Anfrage fehlgeschlagen. Profil, Modell und Antwortformat prüfen.'}
+   try{const t=await fn(c,config(c));out.textContent=get().getCurrentChatId()===id?t:'Chat changed.'}
+   catch(e){out.textContent=e.publicMessage||'Request failed. Check the profile, model and response format.'}
    finally{busy=false}
   };
  }
  button('Test Connection',async(c,o)=>{
   const reply=await request(c,o,'Reply with OK.','Connection test',128);
-  if(!reply?.trim())throw problem('Leere Antwort');
-  return 'Antwort erhalten · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Aktive Verbindung');
+  if(!reply?.trim())throw problem('Empty response');
+  return 'Response received · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Active connection');
  });
- button('Run Simulation · Vorschau',async(c,o)=>{
+ button('Run Simulation · Preview',async(c,o)=>{
   const {s,rows}=snapshot(c);
   const payload={now:time(s.clock),plan:s.seed,prior:s.data,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:rows.slice(-o.history).map(row)};
-  const raw=await request(c,o,directive(o,c)+' Preview only. Review current situation without assuming new player actions.',encode(payload));
-  return 'Vorschau · nicht gespeichert\n'+JSON.stringify(validate(raw),null,2);
+  const raw=await review(c,o,directive(o,c)+' Preview only. Review current situation without assuming new player actions.',encode(payload),true);
+  return 'Preview · unsaved\n'+JSON.stringify(validate(raw),null,2);
  });
  button('Show Current State',c=>{
   const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),lastReview:time(s.review),...s.data},null,2);
  });
- button('Anzeige leeren',()=> '');
+ button('Clear display',()=> '');
  panel.append(out);
  const context=get();
+ for(const key of ['CHAT_CHANGED','GENERATION_STOPPED']){
+  const event=context.eventTypes?.[key];
+  if(event)context.eventSource?.on(event,dismissProgress);
+ }
  for(const key of ['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_EDITED','MESSAGE_SWIPED','GENERATION_ENDED']){
   const event=context.eventTypes?.[key];
   if(event)context.eventSource?.on(event,()=>{
@@ -240,7 +267,7 @@ const seen=new Set(), retry=new WeakSet();
 function notice(k){
  if(seen.has(k))return;
  seen.add(k);
- globalThis.toastr?.success('NO OFF-CAMERA • Director 3.3 aktiv');
+ globalThis.toastr?.success('NO OFF-CAMERA • Director is active');
 }
 function fallback(base,prior,seed){
  const t=time(base);
@@ -288,7 +315,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    state={...prior,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
    const payload={previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),minutesHint:hint,plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
-   const raw=await request(ctx,o,directive(o,ctx),encode(payload));
+   const raw=await review(ctx,o,directive(o,ctx),encode(payload));
    if(!fresh()){abort(true);return}
    const data=validate(raw);
    const clock=base+data.minutes,day=time(clock).day;
@@ -310,7 +337,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   if(seed&&rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
   inject(chat,fallback(base,prior,seed),u,fp[idx]);
   console.warn('[NOC32] Review skipped',err?.name);
-  globalThis.toastr?.warning('Director • Szene ohne Simulation. Nächster Spielzug versucht es erneut.');
+  globalThis.toastr?.warning('Director • Simulation skipped. Director will retry next turn.');
  }finally{pending=false}
 };
 })();
