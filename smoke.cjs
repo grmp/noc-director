@@ -1,6 +1,20 @@
 const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
 process.chdir(__dirname);
 const code=fs.readFileSync('index.js','utf8');
+// Exercise the real change handler and reload serialized settings.
+{
+ const ctx={extensionSettings:{},saveSettingsDebounced(){}}, fields={};
+ const sandbox={get:()=>ctx,fields,panel:{append(){}},out:{},document:{createElement:()=>({style:{},append(){}})}};
+ const reload=vm.runInNewContext(code.slice(code.indexOf('const defaults='),code.indexOf('const config='))+code.match(/const config=.*;/)[0]+
+  code.slice(code.indexOf(' function save(k,value)'),code.indexOf(" field('enabled'"))+
+  "field('skip','Short turns to skip',[0,8]); (c)=>config(c).skip",sandbox);
+ for(const [input,expected] of [[0,0],[8,8],[9,8],[NaN,2]]){
+  fields.skip.valueAsNumber=input;
+  fields.skip.onchange();
+  assert.equal(fields.skip.value,String(expected));
+  assert.equal(reload(JSON.parse(JSON.stringify(ctx))),expected);
+ }
+}
 const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
 assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
 let data={minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'offer',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};

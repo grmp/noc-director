@@ -216,7 +216,7 @@ function mount(){
   else if(Array.isArray(values)){el.className='text_pole';el.type='number';[el.min,el.max]=values;el.style.width='7em'}
   else{el.style.cssText='min-width:0;max-width:55%';for(const [v,t] of Object.entries(values))el.add(new Option(t,v))}
   el.onchange=()=>{
-   if(el.type==='number')el.value=String(Math.max(+el.min,Math.min(+el.max,Math.round(el.valueAsNumber||defaults[k]))));
+   if(el.type==='number')el.value=String(Math.max(+el.min,Math.min(+el.max,Math.round(Number.isFinite(el.valueAsNumber)?el.valueAsNumber:defaults[k]))));
    save(k,el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value);
   };
  }
