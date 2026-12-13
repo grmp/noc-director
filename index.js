@@ -27,6 +27,39 @@ async function request(c,o,system,prompt,limit=o.tokens){
  return result.content;
 }
 const encode=v=>JSON.stringify(v,(_,x)=>typeof x==='string'?norm(x):x);
+function sceneState(c){
+ const rows=c.chat.filter(x=>!x.is_system),fp=fingerprint(rows);
+ const i=rows.findLastIndex((x,j)=>x.is_user&&x.extra?.[memo]?.hash===fp[j]);
+ const idx=rows.findLastIndex(x=>x.is_user);
+ const last=rows[idx]?.extra?.noc33Instruction;
+ return {rows,s:rows[i]?.extra?.[memo],instruction:last&&last.hash===fp[idx]?last.text:null};
+}
+function snapshot(c){
+ if(!target(c))throw problem('Zuerst NO OFF-CAMERA im Einzelchat öffnen.');
+ const result=sceneState(c);
+ if(!result.s)throw problem('Noch kein gespeicherter Stand. Zuerst eine Spielnachricht senden.');
+ return result;
+}
+function refreshScene(){
+ if(typeof document==='undefined')return;
+ const chat=document.querySelector('#chat');
+ if(!chat)return;
+ const c=SillyTavern.getContext();
+ let bar=document.getElementById('noc33-scene');
+ if(!target(c)||!config(c).enabled){bar?.remove();return}
+ if(!bar){
+  bar=document.createElement('section');
+  bar.id='noc33-scene';
+  bar.style.cssText='flex:none;padding:6px 12px;font-size:.9em;border-bottom:1px solid currentColor;overflow-wrap:anywhere';
+  bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Letzte Director-Anweisung</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
+  chat.before(bar);
+ }
+ const {rows,s:state,instruction}=sceneState(c);
+ const clock=state?.clock??opening(rows[0]?.mes);
+ const t=time(clock),here=state?.data?.here;
+ bar.firstElementChild.textContent='Tag '+t.day+' · '+t.stamp.slice(11)+' Uhr · In der Nähe: '+(here==='-'?'Niemand':here||'unbekannt')+' · '+(state?'Stand der Regie':'Startwert');
+ bar.querySelector('pre').textContent=instruction||'Für diesen Spielzug liegt keine aufgezeichnete Anweisung vor.';
+}
 function mount(){
  const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
  if(document.getElementById('noc33'))return;
@@ -40,6 +73,7 @@ function mount(){
  function save(k,value){
   const c=get();c.extensionSettings.nocDirector33={...config(c),[k]:value};c.saveSettingsDebounced();
   out.textContent='Gespeichert';
+  if(k==='enabled')refreshScene();
  }
  function field(k,label,values){
   const line=document.createElement('label'),el=document.createElement(values&&!Array.isArray(values)?'select':'input');
@@ -88,14 +122,6 @@ function mount(){
   if(!reply?.trim())throw problem('Leere Antwort');
   return 'Antwort erhalten · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Aktive Verbindung');
  });
- function snapshot(c){
-  if(!target(c))throw problem('Zuerst NO OFF-CAMERA im Einzelchat öffnen.');
-  const rows=c.chat.filter(x=>!x.is_system),fp=fingerprint(rows);
-  const i=rows.findLastIndex((x,j)=>x.is_user&&x.extra?.[memo]?.hash===fp[j]);
-  const s=rows[i]?.extra?.[memo];
-  if(!s)throw problem('Noch kein gespeicherter Stand. Zuerst eine Spielnachricht senden.');
-  return {s,rows};
- }
  button('Run Simulation · Vorschau',async(c,o)=>{
   const {s,rows}=snapshot(c);
   const payload={now:time(s.clock),plan:s.seed,prior:s.data,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:rows.slice(-o.history).map(row)};
@@ -107,6 +133,15 @@ function mount(){
  });
  button('Anzeige leeren',()=> '');
  panel.append(out);
+ const context=get();
+ for(const key of ['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_EDITED','MESSAGE_SWIPED','GENERATION_ENDED']){
+  const event=context.eventTypes?.[key];
+  if(event)context.eventSource?.on(event,()=>{
+   if(key==='CHAT_CHANGED')document.getElementById('noc33-scene')?.remove();
+   refreshScene();
+  });
+ }
+ refreshScene();
  const c=get();if(c.eventTypes?.CHAT_CHANGED)c.eventSource?.on(c.eventTypes.CHAT_CHANGED,()=>{out.textContent=''});
 }
 if(typeof document!=='undefined'){
@@ -186,10 +221,13 @@ function brief(s){
  }
  return '['+tag+'] Scene data only. Act only on observable facts and personal knowledge. '+JSON.stringify(facts).replace(/[{}]/g,c=>c==='{'?'(' : ')');
 }
-function inject(chat,s){
+function inject(chat,s,user,hash){
  const msg=typeof s==='string'?s:brief(s);
  let pos=chat.length;while(pos&&chat[pos-1].is_user)pos--;
  chat.splice(pos,0,{name:'Director',mes:msg,content:msg,is_system:true,is_user:false,role:'system',extra:{type:'narrator'}});
+ user.extra??={};
+ user.extra.noc33Instruction={hash,text:msg};
+ if(typeof document!=='undefined')setTimeout(refreshScene,0);
 }
 const ooc=s=>/^\s*(?:\/ooc\b|ooc\s*:|\(\([\s\S]*\)\)\s*$|\[\[[\s\S]*\]\]\s*$)/i.test(s);
 function report(reason){
@@ -228,7 +266,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   seed=m.seed;
   if(m.hash!==fp[j])continue;
   if(j===idx){
-   if(type==='continue'||idx<rows.length-1)inject(chat,{...m,fast:true});else inject(chat,m);
+   inject(chat,type==='continue'||idx<rows.length-1?{...m,fast:true}:m,u,fp[idx]);
    return;
   }
   prior=m;at=j;break;
@@ -262,14 +300,14 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   }
   if(!fresh()){abort(true);return}
   if(rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed} u.extra??={};u.extra[memo]=state;
-  inject(chat,state);if(o.alerts==="all")notice(key);
+  inject(chat,state,u,fp[idx]);if(o.alerts==="all")notice(key);
  }catch(err){
   if(!fresh()||err?.name==='AbortError'||/abort|cancelled/i.test(err?.message||'')){abort(true);return}
   if(err.publicMessage)globalThis.toastr?.warning(err.publicMessage);
   if(!o.soft){report(err.name);abort(true);return}
   retry.add(u);
   if(seed&&rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
-  inject(chat,fallback(base,prior,seed));
+  inject(chat,fallback(base,prior,seed),u,fp[idx]);
   console.warn('[NOC32] Review skipped',err?.name);
   globalThis.toastr?.warning('Director • Szene ohne Simulation. Nächster Spielzug versucht es erneut.');
  }finally{pending=false}
