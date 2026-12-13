@@ -13,6 +13,8 @@ p{max-width:65ch}section{border:1px solid #b1bdb7;padding:22px;background:#fffef
 <main><header><span>NO OFF-CAMERA</span><span>3.2 / MALLORCA</span></header>
 <h1>Preset-Kopie erstellen</h1>
 <p>Lade dein aktives Chat-Completion-Preset als JSON. Die Kopie entfernt Logbuch, Zeitvorgaben und World Simulation. Der NPC-Block bleibt vollständig erhalten. Die Datei bleibt im Browser.</p>
+<p>Die Kopie enthält einen Filter für vollständige Director-Blöcke in älteren Chatnachrichten. Erlaube nach dem Import die Preset-RegEx in SillyTavern.</p>
+<p><input type="checkbox" id="filterOnly"> <label for="filterOnly">Nur RegEx ergänzen (bereits angepasstes Preset)</label></p>
 <section><div class="actions"><input id="src" type="file" accept=".json,application/json"><label for="src">Preset auswählen</label><a id="download" download="NO_OFF_CAMERA_Preset_3.2.json" hidden>Kopie herunterladen ↓</a></div>
 <p role="status" id="status">Die Kopie benötigt Director 3.2.</p></section>
 <details id="start"><summary>Optional · Staffel mit eigener Startnummer</summary>
@@ -22,12 +24,29 @@ p{max-width:65ch}section{border:1px solid #b1bdb7;padding:22px;background:#fffef
 <script>
 const ids=["02635472-f3e8-42d3-a992-546d36cd255c","f36e6e05-12cb-4989-8183-4ff4c26aa4be","21cbb826-f123-45d7-8ab5-7b2d96c821ae","50696bab-99d6-46e1-8132-9abff3a2319b","d9f55468-d142-420a-a1b6-7a2d1d493ad9"], anti={"id":"d9f55468-d142-420a-a1b6-7a2d1d493ad9","name":"| Anti Omniscent NPC","content":"NPCs start as strangers unless a profile or the show's established history connects them. Each knows only their part. Viewer-only cuts never transfer knowledge.","old":"NPCs treat others as strangers initially."}, src=document.getElementById('src'),dl=document.getElementById('download'),info=document.getElementById('status');
 let lastURL=null;
-function patch(doc){
+function addHistoryFilter(copy){
+ copy.extensions??={};
+ if(typeof copy.extensions!=='object'||Array.isArray(copy.extensions))throw Error('Ungültige Preset-Erweiterungen.');
+ const scripts=copy.extensions.regex_scripts??=[];
+ if(!Array.isArray(scripts))throw Error('Ungültige RegEx-Liste.');
+ const rule={
+  id:'56178a15-938b-49da-b237-67682be249ef',scriptName:'NOC32 · Director history',
+  findRegex:"/\\[NOC32_SCENE\\](?:(?!\\[\\/?NOC32_SCENE\\])[\\s\\S])*\\[\\/NOC32_SCENE\\]/g",
+  replaceString:'',trimStrings:[],placement:[1,2],disabled:false,
+  markdownOnly:false,promptOnly:true,runOnEdit:false,substituteRegex:0,minDepth:1,maxDepth:null
+ };
+ const i=scripts.findIndex(x=>x?.id===rule.id);
+ if(i<0)scripts.push(rule);
+ else scripts[i]=rule;
+ return copy;
+}
+function patch(doc,filterOnly=false){
  if(!Array.isArray(doc?.prompts)||!Array.isArray(doc.prompt_order))throw Error('Chat-Completion-Preset erwartet.');
  const copy=structuredClone(doc),order=copy.prompt_order.find(x=>x.character_id===100001)?.order;
  const get=id=>{const a=copy.prompts.filter(p=>p.identifier===id);if(a.length!==1)throw Error('Block fehlt oder doppelt: '+id);return a[0]};
  const npc=get(ids[2]);
  if(!order?.some(p=>p.identifier===ids[2]&&p.enabled===true)||!['<NPC_intro_switch','<NPC_evolve_switch','</NPC_evolve_switch>'].every(v=>npc.content.includes(v)))throw Error('Aktiven vollständigen NPC-Tracker prüfen.');
+ if(filterOnly)return addHistoryFilter(copy);
  const remove=[ids[0],ids[1],ids[3]];
  remove.forEach(get);
  copy.prompts=copy.prompts.filter(p=>!remove.includes(p.identifier));
@@ -36,14 +55,16 @@ function patch(doc){
  const gate=get('f3fa1260-7533-495e-8ced-36e0f0817a1d');
  gate.content=gate.content.replace(/2\. Is the elapsed time since the last timestamp realistic\?\r?\n/,'');
  if(JSON.stringify(get(ids[2]))!==JSON.stringify(doc.prompts.find(p=>p.identifier===ids[2])))throw Error('NPC-Abweichung');
- return copy
+ return addHistoryFilter(copy);
 }
+const filterOnly=document.getElementById('filterOnly');
+filterOnly.addEventListener('change',()=>src.dispatchEvent(new Event('change')));
 src.addEventListener('change',async()=>{
  const file=src.files[0];dl.hidden=true;dl.removeAttribute('href');if(lastURL)URL.revokeObjectURL(lastURL);
  if(!file)return;
  try{
  const raw=await file.text();if(file!==src.files[0])return;
- const result=patch(JSON.parse(raw.replace(/^\uFEFF/,'')));
+ const result=patch(JSON.parse(raw.replace(/^\uFEFF/,'')),filterOnly.checked);
  lastURL=URL.createObjectURL(new Blob([JSON.stringify(result,null,4)],{type:'application/json'}));dl.href=lastURL;dl.hidden=false;
  info.textContent='Preset in „'+file.name+'“ erkannt. Die Kopie für Version 3.2 ist bereit.';
  }catch(err){info.textContent=(err instanceof SyntaxError?'Die Datei enthält kein gültiges JSON.':err.message)+' Keine Kopie erstellt.'}
