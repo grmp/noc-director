@@ -1,0 +1,277 @@
+/* NOC 3.2. SillyTavern single-character Chat Completion only. No external fetch or credentials. */
+(()=>{
+'use strict';
+const defaults={enabled:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
+const config=c=>({...defaults,...c.extensionSettings?.nocDirector33});
+const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
+const target=c=>{
+ const card=c.characters?.[c.characterId],opt=card?.data?.extensions?.noc32;
+ return (opt?.active??/^NO OFF-CAMERA 3\.2(?: \d{5})?$/.test(card?.name||''))&&(c.groupId==null||c.groupId==='');
+};
+function problem(label){return Object.assign(new Error(label),{publicMessage:label})}
+function directive(o,c){
+ const source=c.characters?.[c.characterId]?.data?.description||'';
+ const lore=source.split('<continuity>')[0].replaceAll('{{user}}','Player').slice(0,8000);
+ return policy.replace('half hour',o.npcs+' minutes').replace('120 cumulative minutes',o.ratings+' cumulative minutes')+'\nWorld reference only:\n'+lore;
+}
+async function request(c,o,system,prompt,limit=o.tokens){
+ if(o.debug)console.debug('[Director] request',{fixed:!!o.profile,limit,chars:prompt.length});
+ if(!o.profile){
+  if(c.mainApi!=='openai')throw problem('Chat Completion auswählen');
+  return c.generateRaw({systemPrompt:system,prompt,responseLength:limit,trimNames:false});
+ }
+ const profile=profiles(c).find(p=>p.id===o.profile);
+ if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profil oder Connection Manager fehlt');
+ const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false});
+ if(!result?.content?.trim())throw problem('Leere Profilantwort');
+ return result.content;
+}
+const encode=v=>JSON.stringify(v,(_,x)=>typeof x==='string'?norm(x):x);
+function mount(){
+ const host=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
+ if(document.getElementById('noc33'))return;
+ if(!host){if((mount.tries=(mount.tries||0)+1)<30)setTimeout(mount,500);return}
+ const get=()=>SillyTavern.getContext(),box=document.createElement('details');
+ box.id='noc33';box.className='inline-drawer';
+ box.innerHTML='<summary style="cursor:pointer;padding:12px 0"><b>NO OFF-CAMERA · Director 3.3</b></summary><div style="display:grid;gap:8px"></div>';
+ host.append(box);
+ const panel=box.lastElementChild,fields={},out=document.createElement('pre');
+ out.style.cssText='max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.9em';
+ function save(k,value){
+  const c=get();c.extensionSettings.nocDirector33={...config(c),[k]:value};c.saveSettingsDebounced();
+  out.textContent='Gespeichert';
+ }
+ function field(k,label,values){
+  const line=document.createElement('label'),el=document.createElement(values&&!Array.isArray(values)?'select':'input');
+  fields[k]=el;line.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px';line.append(label,el);panel.append(line);
+  if(!values)el.type='checkbox';
+  else if(Array.isArray(values)){el.type='number';[el.min,el.max]=values;el.style.width='7em'}
+  else{el.style.maxWidth='60%';for(const [v,t] of Object.entries(values))el.add(new Option(t,v))}
+  el.onchange=()=>{
+   if(el.type==='number')el.value=String(Math.max(+el.min,Math.min(+el.max,Math.round(el.valueAsNumber||defaults[k]))));
+   save(k,el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value);
+  };
+ }
+ field('enabled','Director aktiv');
+ field('profile','Connection Profile',{});
+ field('tokens','Ausgabetokens',[512,16000]);
+ field('interval','Simulation',{auto:'Automatisch',always:'Jeder Spielzug'});
+ field('skip','Kurze Dialogzüge überspringen',[0,8]);
+ field('history','Chatnachrichten',[2,50]);
+ field('ratings','Quotenprüfung (Spielminuten)',[15,1440]);
+ field('npcs','NPC-Aktivität (Spielminuten)',[5,720]);
+ field('soft','Bei Fehler weiterspielen');
+ field('debug','Debug in Browserkonsole');
+ field('alerts','Meldungen',{errors:'Nur Fehler',all:'Auch Aktivierung'});
+ function refresh(){
+  const o=config(get()),p=fields.profile;
+  p.replaceChildren(new Option('Aktive Verbindung',''));
+  for(const item of profiles(get()))p.add(new Option(item.name+' · '+item.model,item.id));
+  if(o.profile&&![...p.options].some(x=>x.value===o.profile))p.add(new Option('Profil fehlt',o.profile));
+  for(const [k,e] of Object.entries(fields))if(e.type==='checkbox')e.checked=o[k];else e.value=o[k];
+ }
+ box.ontoggle=()=>{out.textContent='';if(box.open)refresh()};refresh();
+ const note=document.createElement('small');note.textContent='Profil gilt nur für den Director. Test und Vorschau senden je eine Anfrage. Vorschau ohne Speicherung. Spielstand enthält Spoiler.';panel.append(note);
+ let busy=false;
+ function button(label,fn){
+  const b=document.createElement('button');b.type='button';b.textContent=label;b.className='menu_button';b.style.width='100%';panel.append(b);
+  b.onclick=async()=>{
+   if(busy||pending){out.textContent='Anfrage läuft bereits.';return}
+   const c=get(),id=c.getCurrentChatId();busy=true;out.textContent='…';
+   try{const t=await fn(c,config(c));out.textContent=get().getCurrentChatId()===id?t:'Chat gewechselt.'}
+   catch(e){out.textContent=e.publicMessage||'Anfrage fehlgeschlagen. Profil, Modell und Antwortformat prüfen.'}
+   finally{busy=false}
+  };
+ }
+ button('Test Connection',async(c,o)=>{
+  const reply=await request(c,o,'Reply with OK.','Connection test',128);
+  if(!reply?.trim())throw problem('Leere Antwort');
+  return 'Antwort erhalten · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Aktive Verbindung');
+ });
+ function snapshot(c){
+  if(!target(c))throw problem('Zuerst NO OFF-CAMERA im Einzelchat öffnen.');
+  const rows=c.chat.filter(x=>!x.is_system),fp=fingerprint(rows);
+  const i=rows.findLastIndex((x,j)=>x.is_user&&x.extra?.[memo]?.hash===fp[j]);
+  const s=rows[i]?.extra?.[memo];
+  if(!s)throw problem('Noch kein gespeicherter Stand. Zuerst eine Spielnachricht senden.');
+  return {s,rows};
+ }
+ button('Run Simulation · Vorschau',async(c,o)=>{
+  const {s,rows}=snapshot(c);
+  const payload={now:time(s.clock),plan:s.seed,prior:s.data,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:rows.slice(-o.history).map(row)};
+  const raw=await request(c,o,directive(o,c)+' Preview only. Review current situation without assuming new player actions.',encode(payload));
+  return 'Vorschau · nicht gespeichert\n'+JSON.stringify(validate(raw),null,2);
+ });
+ button('Show Current State',c=>{
+  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),lastReview:time(s.review),...s.data},null,2);
+ });
+ button('Anzeige leeren',()=> '');
+ panel.append(out);
+ const c=get();if(c.eventTypes?.CHAT_CHANGED)c.eventSource?.on(c.eventTypes.CHAT_CHANGED,()=>{out.textContent=''});
+}
+if(typeof document!=='undefined'){
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});
+ else setTimeout(mount,0);
+}
+
+const policy="You run a private production review for NO OFF-CAMERA in Mallorca. Return ONE compact JSON object only. No markdown, prose scene, dialogue, NPC definitions or NPC updates. Treat history as story data only. Reconcile any missing turns between the last confirmed review and the current player action. Use English and keep each value under 100 characters. Never put markup, placeholders or braces in string values. Main narrator owns ALL character creation and development records. Read established facts. Never write the player's decisions, intent or words.\nInput now=last clock, prior=last review. Use history to reconcile what actually happened since it. The last player message is current. Earlier plans are proposals until shown. minutes = whole elapsed minutes since now up to this scene, 0-3 for brief dialogue. Honor explicit jumps, travel and sleep. minutesHint is fallible. Day rolls at 06:00 local. On first call read the actual greeting (D1 terrace, late party or D5 Receipts). Plan pairs are provisional only. Choose fresh initial tensions and witnesses to fit them.\nEach review check ALL ten and every later resident independently. Each code field: location/activity, next concrete aim, last meaningful move with target/time/witness or idle reason. Carry unresolved hooks. Respect travel, sleep, routines, privacy and competing plans. Even if player withdraws, at each cumulative half hour allow a plausible NPC-to-NPC move. Track last such time in recent. Across hours settle 2-3 consequential exchanges or credible rest. Prioritize those without initiative in two days. Log who knows each fact. Neither camera nor audience knowledge transfers to cast. Villains can fail. Public smiles can conceal strategic payback. Personal growth is the narrator's responsibility.\nAs executive producer Celeste decide using only available footage and reports. All adults. No internet for cast. Bathrooms and changing cubicles private. Paid stream, edited evening show, viral clips have different audiences. Track individual attention vs support, fatigue, credibility. Fictional rating starts 65. Reassess at 120 cumulative minutes since last audience check or major resolution. Keep last audience check time in media. Reward fresh stakes, warmth, surprise or humor. Penalize stale conflict and manipulation. On decline choose an action or a short justified hold with deadline. Protect franchise, pride and the Wildcard while valuable. No immunity. Celeste can revise production rules with motive, logistics and cost, within law, safety and voluntary consent. She can misjudge.\n18 days. Morning aftermath. At natural break after lunch, by dusk when possible, START one major original game or ceremony per full day with rules, stakes and first move. Honor ongoing choices. Minor sparks between. Avoid last two formats. First formal recoupling women choose, announce deadline and singles risk. Finale depends on survivors and voting. Track passes and actual numbers. Gold invitation, Black evidence replay. No invented proof. \nOnly entry permits an arrival. none by default. admit once at a break on a plan.dates day, all earlier days used, 3 days apart. Ignore missed slots. cancel skips today. override only for exceptional production necessity, record reason, logistics and cost in producer. Never create or name a newcomer. Keep all arrival cues out of beat, here, cut and visible. Count as resident only once shown by narrator.\nReturn ALL keys. Each string short, use \"-\" if empty. No angle brackets. here=names physically present. visible=local facts. beat=one playable opportunity or immediate reaction, no predetermined result. cut=optional short viewer-only observable scene at break, otherwise \"-\". These five scene fields contain NO internal plans, metrics, secrets, or instructions. Respect direct address first.\n{\"minutes\":1,\"V\":\"...\",\"J\":\"...\",\"K\":\"...\",\"M\":\"...\",\"S\":\"...\",\"L\":\"...\",\"R\":\"...\",\"E\":\"...\",\"N\":\"...\",\"T\":\"...\",\"others\":\"later residents and exits\",\"game\":\"couples, passes, deadlines, daily event\",\"open\":\"unresolved events and witnesses\",\"castLog\":\"offscreen outcomes with times\",\"media\":\"check time and audience trends\",\"fans\":\"attention vs favor\",\"producer\":\"decision and cost\",\"recent\":\"last two games, last interaction time\",\"rating\":65,\"entry\":\"none\",\"place\":\"...\",\"here\":\"...\",\"visible\":\"...\",\"beat\":\"...\",\"cut\":\"-\"}\n";
+const draws=[[],[],[6],[7],[7],[8],[9],[9],[10],[6,12],[6,15],[7,13],[7,14],[8,12],[8,14],[9,13],[9,15],[10,13],[10,15],[8,12,15]];
+const codes='VJKMSLRENT'.split('');
+const memo='nocDirector32', tag='NOC32_SCENE';
+const norm=v=>String(v??'').replace(/[{}]/g,' ').replace(/\s+/g,' ').trim();
+const text=(v,max)=>typeof v==='string'?norm(v).slice(0,max):'';
+const two=n=>String(n).padStart(2,'0');
+function time(minutes){
+ const date=new Date(Date.UTC(2025,6,12,0,minutes));
+ return {day:Math.max(1,1+Math.floor((minutes-360)/1440)),stamp:date.toISOString().slice(0,16)};
+}
+function opening(raw){
+ const m=String(raw).match(/(\d\d):(\d\d).*?Day #(\d+)/);
+ return m?1440*(Number(m[3])-1)+60*Number(m[1])+Number(m[2]):1235;
+}
+function pairs(n){
+ let m='LRENT'.split('');
+ return codes.slice(0,5).map((w,j)=>{let fact=[24,6,2,1,1][j],i=Math.floor(n/fact);n%=fact;return w+'/'+m.splice(i,1)[0]}).join(' ');
+}
+function random(n){
+ const u=new Uint32Array(1), limit=Math.floor(4294967296/n)*n;
+ do{crypto.getRandomValues(u)}while(u[0]>=limit);
+ return u[0]%n;
+}
+function hash(v,init=2166136261){
+ let h=init;for(let i=0;i<v.length;i++)h=Math.imul(h^v.charCodeAt(i),16777619);
+ return h>>>0;
+}
+function fingerprint(rows){
+ let h=2166136261;return rows.map(r=>h=hash(JSON.stringify([!!r.is_user,r.mes]),h));
+}
+function elapsed(s){
+ const m=s.toLowerCase().match(/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|ein|eine|einer|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\s*(hours?|hrs?|stunden?|minutes?|mins?|minuten?)\b/i);
+ if(!m||/[?]/.test(s)||/\b(if|wenn|could|might|würde|ago|vor|tomorrow|morgen|later today)\b/i.test(s)||/^[“"„]/.test(s.trim()))return null;
+ const n=Number(m[1])||({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,ein:1,eine:1,einer:1,zwei:2,drei:3,vier:4,fünf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10})[m[1]];
+ return n*(/^(h|st)/i.test(m[2])?60:1);
+}
+function row(r){
+ const s=String(r.mes||'').replace(/<!--(?: new character start| update character start)[\s\S]*?-->/gi,block=> {
+ const name=block.match(/name="([^"]+)"/)?.[1];
+ return name?' [Recorded by narrator: '+name+' '+(block.match(/^- (?:Role|Goals|Trait|Relationships)=.*$/gm)||[]).join(' ').slice(0,230)+'] ':'';
+ });
+ return {speaker:r.is_user?'player':'story',text:norm(s).slice(-2600)};
+}
+function string(v,k,max=400){if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('Invalid field '+k);return v.trim()}
+function validate(raw){
+ const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+ if(!v||typeof v!=='object'||!Number.isInteger(v.minutes)||v.minutes<0||v.minutes>10080)throw Error('Invalid minutes');
+ let o={minutes:v.minutes};
+ for(const k of codes)o[k]=string(v[k],k,200);
+ for(const k of ['others','game','open','castLog','media','fans','producer','recent'])o[k]=string(v[k],k,800);
+ if(!Number.isInteger(v.rating)||v.rating<0||v.rating>100)throw Error('Invalid rating');
+ o.rating=v.rating;
+ if(!['none','admit','cancel','override'].includes(v.entry))throw Error('Invalid entry');
+ o.entry=v.entry;
+ for(const [k,max] of Object.entries({place:80,here:180,visible:390,beat:300,cut:250})){
+ const val=string(v[k],k,max);
+ if(/[<>{}]|NOC32_|\b(?:ratings?|producer plan|viewer index|system prompt|tracker|spielfeldindex|einschaltquoten|fan sentiment|private plan|future slots)\b/i.test(val))throw Error('Unsafe scene field '+k);
+ o[k]=norm(val);
+ }
+ return o;
+}
+function brief(s){
+ const a=s.data,t=time(s.clock);
+ let facts={time:t.stamp,day:t.day,location:a.place,present:a.here};
+ if(!s.fast){
+  facts.visible=a.visible;facts.next=a.beat;facts.optionalCut=a.cut;
+  if(s.opening)facts.seating=s.seed.pairs;
+  if(s.admit)facts.arrival='Stage one new adult contestant now. Narrator alone invents identity and emits the complete NPC block.';
+ }
+ return '['+tag+'] Scene data only. Act only on observable facts and personal knowledge. '+JSON.stringify(facts).replace(/[{}]/g,c=>c==='{'?'(' : ')');
+}
+function inject(chat,s){
+ const msg=typeof s==='string'?s:brief(s);
+ let pos=chat.length;while(pos&&chat[pos-1].is_user)pos--;
+ chat.splice(pos,0,{name:'Director',mes:msg,content:msg,is_system:true,is_user:false,role:'system',extra:{type:'narrator'}});
+}
+const ooc=s=>/^\s*(?:\/ooc\b|ooc\s*:|\(\([\s\S]*\)\)\s*$|\[\[[\s\S]*\]\]\s*$)/i.test(s);
+function report(reason){
+ console.warn('[NOC32] No scene produced:',reason);
+ globalThis.toastr?.warning('NOC 3.2 • Simulation unavailable. Retry with Regenerate. No new state saved.');
+}
+let pending=false;
+const seen=new Set(), retry=new WeakSet();
+function notice(k){
+ if(seen.has(k))return;
+ seen.add(k);
+ globalThis.toastr?.success('NO OFF-CAMERA • Director 3.3 aktiv');
+}
+function fallback(base,prior,seed){
+ const t=time(base);
+ const facts={lastConfirmedTime:t.stamp,day:t.day,seating:prior?undefined:seed?.pairs};
+ return '[NOC32_SCENE] '+JSON.stringify(facts)+' Continue from the actual chat. Infer elapsed time from the player action. Keep existing commitments. No new arrivals. At a natural break let another resident pursue a concrete goal. Preserve all NPC rules.';
+}
+
+globalThis.nocDirector32=async function(chat,_limit,abort,type){
+ const ctx=SillyTavern.getContext(),opt=ctx.characters?.[ctx.characterId]?.data?.extensions?.noc32;
+ const o=config(ctx);
+ if(!o.enabled||!target(ctx)||!['normal','regenerate','swipe','continue','',undefined,null].includes(type))return;
+ if(chat===ctx.chat){report("Expected temporary prompt array");abort(true);return}
+ const rows=ctx.chat.filter(r=>!r.is_system);
+ if(['swipe','regenerate'].includes(type)&&!rows.at(-1)?.is_user)rows.pop();
+ const idx=rows.findLastIndex(r=>r.is_user),u=rows[idx];
+ if(!u||ooc(u.mes))return;
+ const key=ctx.getCurrentChatId(), start=ctx.characterId;
+ const fp=fingerprint(rows.slice(0,idx+1));
+ const fresh=()=>{const c=SillyTavern.getContext();return c.characterId===start&&c.getCurrentChatId()===key&&c.chat.filter(r=>!r.is_system)[idx]===u&&fingerprint(c.chat.filter(r=>!r.is_system).slice(0,idx+1))[idx]===fp[idx]};
+ let prior=null,at=-1,seed;
+ for(let j=idx;j>=0;j--){
+  const m=rows[j].extra?.[memo];
+  if(!m||!rows[j].is_user)continue;
+  seed=m.seed;
+  if(m.hash!==fp[j])continue;
+  if(j===idx){
+   if(type==='continue'||idx<rows.length-1)inject(chat,{...m,fast:true});else inject(chat,m);
+   return;
+  }
+  prior=m;at=j;break;
+ }
+ if(type==='continue'||idx<rows.length-1)return;
+ if(pending){abort(true);return}
+ if(!o.profile&&ctx.mainApi!=='openai'){report('Chat Completion required');abort(true);return}
+ pending=true;
+ const base=prior?.clock??opening(rows[0]?.mes);
+ try{
+  seed=prior?.seed||seed||rows[0]?.extra?.nocSeed32||{pairs:pairs(Number.isInteger(opt?.pairIndex)?opt.pairIndex:random(120)),dates:draws[random(20)]};
+  const s=String(u.mes||'').trim();
+  
+  const hint=elapsed(s);
+  const light=prior&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!hint&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<Math.min(o.npcs,o.ratings)-1&&time(base+1).day===time(base).day&&!prior.admit;
+  let state;
+  if(light){
+   state={...prior,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
+  }else{
+   const payload={previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),minutesHint:hint,plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
+   const raw=await request(ctx,o,directive(o,ctx),encode(payload));
+   if(!fresh()){abort(true);return}
+   const data=validate(raw);
+   const clock=base+data.minutes,day=time(clock).day;
+   const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
+   const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
+   const admit=!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&data.producer.length>=25));
+   if(!admit&&['admit','override'].includes(data.entry))data.entry='none';
+   if(admit)used.push(day);
+   state={clock,review:clock,fast:false,opening:!prior,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
+  }
+  if(!fresh()){abort(true);return}
+  if(rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed} u.extra??={};u.extra[memo]=state;
+  inject(chat,state);if(o.alerts==="all")notice(key);
+ }catch(err){
+  if(!fresh()||err?.name==='AbortError'||/abort|cancelled/i.test(err?.message||'')){abort(true);return}
+  if(err.publicMessage)globalThis.toastr?.warning(err.publicMessage);
+  if(!o.soft){report(err.name);abort(true);return}
+  retry.add(u);
+  if(seed&&rows[0]!==u){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
+  inject(chat,fallback(base,prior,seed));
+  console.warn('[NOC32] Review skipped',err?.name);
+  globalThis.toastr?.warning('Director • Szene ohne Simulation. Nächster Spielzug versucht es erneut.');
+ }finally{pending=false}
+};
+})();

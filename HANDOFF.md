@@ -1,0 +1,11 @@
+# Codex handoff · 3.3.0
+
+Read AGENTS.md first. The owner plays and gives feedback in German. Change only what that feedback needs. No automatic development campaign. This repository is the installable extension root. Keep manifest.json and index.js here. No bundler. Keep the Git remote chosen by the owner. Never publish without explicit permission.
+
+3.3 adds a native settings panel and independent Chat Completion profile routing. Compatible with NO_OFF_CAMERA_3.2.json, NOC32_Preset.html and existing saves. These assets stay outside Git. Only ask for a sanitized copy when the request actually needs one. Do not copy private game data or credentials into the repository. No changes to the NPC tracker or VectFox.
+
+Entry point globalThis.nocDirector32 is registered by generate_interceptor. Keep this identifier, nocDirector32 message metadata, nocSeed32, data.extensions.noc32 and NOC32_SCENE stable. The temporary prompt is distinct from the original chat. The review happens before the narrator. A successful review is stored on the user message before narrative success. Swipes reuse cached state. If troubleshooting phantom admissions after failed generations inspect that boundary first. Profile and settings changes take effect on the next new turn. State display reads the last valid fingerprint. Preview never commits.
+
+Look in index.js for mount, config, request, directive, validate, brief and the interceptor. extensionSettings.nocDirector33 stores preferences, not secrets. Fixed profiles use ConnectionManagerRequestService.sendRequest with the saved ID and extracted content. Active mode uses generateRaw. Never switch global profiles, call a fallback provider silently, or save private reviews as chat text. World reference comes from the current card description before the continuity section. The 20 casting lots implement 10/35/50/5 percent planned counts. The legacy producer override is heuristic. No cross-season guarantee.
+
+Development status: node smoke.cjs exercises mocked routing, scenes, failures and legacy turns. The settings panel, VectFox, actual profiles and target models have not been verified in a real installation. The owner handles all playtests. For each requested change deliver the updated source, short German instructions and one observable result. A new clone needs no prior ChatGPT history.

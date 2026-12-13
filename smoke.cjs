@@ -1,0 +1,39 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+process.chdir(__dirname);
+const code=fs.readFileSync('index.js','utf8');
+const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
+assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
+let data={minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'offer',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
+for(let k of 'VJKMSLRENT')data[k]='PRIVATE';
+let calls=0,id='test',chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'Six hours pass.'}];
+let current={chat,characters:[{data:{extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',getCurrentChatId:()=>id,generateRaw:async r=>{calls++;JSON.parse(r.prompt);return JSON.stringify(data)}};
+global.SillyTavern={getContext:()=>current};require('./index.js');
+async function run(type='normal',fail=false){
+ let copy=structuredClone(chat),aborted=false;
+ await nocDirector32(copy,10000,()=>aborted=true,type);assert.equal(aborted,fail);
+ let m=copy.find(r=>r.mes.startsWith('[NOC32_SCENE]'))?.mes||'';
+ assert(!m.includes('PRIVATE'));return m
+}
+(async()=>{
+let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
+chat.push({mes:'Hello'});assert.equal(await run('swipe'),a);
+chat.push({is_user:true,mes:'"Yes"'});assert((await run()).includes('02:36'));assert.equal(calls,1);
+chat.at(-1).mes='OOC: test';assert.equal(await run(),'');
+chat.at(-1).mes='I leave';data.entry='admit';assert(!(await run()).includes('Stage one')); chat.at(-1).mes='I turn';
+data.entry='none';data.here='ratings';assert((await run()).includes('lastConfirmedTime'));
+data.here='Tom';assert((await run()).includes('Tom'));
+const before=calls;
+current.extensionSettings={connectionManager:{profiles:[{id:'alt',mode:'cc',model:'test'}]},nocDirector33:{profile:'alt',tokens:3210,npcs:47,ratings:76}};
+let sent;
+current.ConnectionManagerRequestService={sendRequest:async(...a)=>{sent=a;return {content:JSON.stringify(data)}}};
+chat.at(-1).mes='Another turn';assert((await run()).includes('Tom'));
+assert.equal(sent[0],'alt');assert.equal(sent[2],3210);assert(sent[1][0].content.includes('47 minutes'));assert(sent[1][0].content.includes('76 cumulative'));assert.equal(calls,before);
+current.extensionSettings.connectionManager.profiles=[];
+chat.at(-1).mes='Missing';assert((await run()).includes('lastConfirmedTime'));assert.equal(calls,before);
+current.extensionSettings.nocDirector33.soft=false;await run('normal',true);
+current.extensionSettings.nocDirector33.enabled=false;assert.equal(await run(),'');
+current.extensionSettings.nocDirector33.enabled=true;
+current.groupId=1;assert.equal(await run(),'');
+current.groupId=null;current.characters=[{}];assert.equal(await run(),'');
+console.log('PASS. Expected warnings for negative cases.');
+})().catch(e=>{console.error(e);process.exitCode=1});
