@@ -17,7 +17,7 @@ const code=fs.readFileSync('index.js','utf8');
 }
 const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
 assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
-let data={minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'offer',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
+let data={minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 for(let k of 'VJKMSLRENT')data[k]='PRIVATE';
 let input;
 let calls=0,id='test',chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'Six hours pass.'}];
@@ -38,6 +38,9 @@ async function run(type='normal',fail=false){
 }
 (async()=>{
 let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
+assert(!a.includes('"next"')&&!a.includes('optionalCut'));
+assert(a.includes('You own the storytelling.'));
+assert(a.includes('"visible":"glass"'));
 chat.push({mes:'Hello'});assert.equal(await run('swipe'),a);
 chat.push({is_user:true,mes:'"Yes"'});assert((await run()).includes('02:36'));assert.equal(calls,1);
 chat.at(-1).mes='OOC: test';data.transition='pause';data.minutes=0;
@@ -121,5 +124,17 @@ const cachedCalls=calls;
 assert.match(await run('continue'),/T06:39/);
 assert.equal(calls,cachedCalls);
 assert.match(chat.at(-1).mes,/NOC32_REPORT/);
+// Keep public stakes and viewer-only cuts distinct without scripting a reaction.
+chat.push({is_user:true,mes:'I wait.'});
+data.transition='scene';data.minutes=1;
+data.visible='The public vote closes at noon.';data.cut='Two residents swap seats outside.';
+const publicScene=await run();
+assert(publicScene.includes(data.visible)&&publicScene.includes('"optionalCut":"'+data.cut+'"'));
+assert(!publicScene.includes(data.beat));
+chat.push({mes:'A pause.'},{is_user:true,mes:'I nod.'});
+data.visible='-';data.cut='-';
+const quiet=await run();
+assert(!quiet.includes('"visible"')&&!quiet.includes('"next"')&&!quiet.includes('"optionalCut"'));
+assert(quiet.includes('NOC32_REPORT')&&quiet.includes('You own the storytelling.'));
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});
