@@ -321,6 +321,16 @@ function hash(v,init=2166136261){
 function fingerprint(rows){
  let h=2166136261;return rows.map(r=>h=hash(JSON.stringify([!!r.is_user,r.mes]),h));
 }
+// The show day starts at 06:00. Only infer a missing jump from a night clock.
+function morningGap(base,action,prior){
+ const minute=base%1440;
+ if(minute>=360&&minute<1200)return 0;
+ if(/\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*a\.?m\b/i.test(action))return 0;
+ const transition=!action.includes("?")&&/^\*?\s*(?:(?:at |in )?(?:the )?(?:next |following )?(?:early )?morning|(?:am )?(?:nächsten |frühen )+morgen|morgen früh)\b[^.?!"“”]{0,90}\b(?:i (?:get up|wake up|rise|start|go|leave|step)|stehe ich auf|wache ich auf|ich (?:stehe|wache|gehe))\b/i.test(action);
+ const stale=minute>=1200&&/\b(?:morning light|early morning|morning sunshine|Morgenlicht)\b/i.test(prior?.data?.place||'');
+ if(!transition&&!stale)return 0;
+ return (1800-minute)%1440;
+}
 function elapsed(s){
  const m=s.toLowerCase().match(/\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|ein|eine|einer|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\s*(hours?|hrs?|stunden?|minutes?|mins?|minuten?)\b/i);
  if(!m||/[?]/.test(s)||/\b(if|wenn|could|might|würde|ago|vor|tomorrow|morgen|later today)\b/i.test(s)||/^[“"„]/.test(s.trim()))return null;
@@ -432,21 +442,26 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   seed=prior?.seed||seed||rows[0]?.extra?.nocSeed32||{pairs:pairs(Number.isInteger(opt?.pairIndex)?opt.pairIndex:random(120)),dates:draws[random(20)]};
   const s=String(u.mes||'').trim();
   
-  const hint=elapsed(s);
-  const light=prior&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!hint&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<Math.min(o.npcs,o.ratings)-1&&time(base+1).day===time(base).day&&!prior.admit;
+  const gap=morningGap(base,s,prior);
+  const hint=elapsed(s)??(gap||null);
+  const light=prior&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!hint&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<Math.min(o.npcs,o.ratings)-1&&time(base+1).day===time(base).day&&!prior.admit;
   let state;
   if(light){
    state={...prior,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
    const payload={previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),minutesHint:hint,plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
    mark('Reviewing…');
-   const system=directive(o,ctx),prompt=encode(payload);
+   const system=directive(o,ctx)+(gap?' The scene has reached morning. Include the missing overnight interval in minutes, at least '+gap+' minutes to reach '+time(base+gap).stamp+'. Count that interval only once.':''),prompt=encode(payload);
    if(trace)trace.input=system+'\n\n'+prompt;
    const raw=await review(ctx,o,system,prompt,false,trace);
    if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
    if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
    const data=validate(raw);
    if(trace)trace.validation='Passed';
+   if(data.minutes<gap){
+    data.minutes=gap;
+    if(trace)trace.validation='Passed · clock adjusted to morning';
+   }
    const clock=base+data.minutes,day=time(clock).day;
    const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
