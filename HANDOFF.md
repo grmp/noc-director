@@ -1,8 +1,8 @@
-# Codex handoff · 3.3.0
+# Codex handoff
 
 Read AGENTS.md first. The owner plays and gives feedback in German. Change only what that feedback needs. No automatic development campaign. This repository is the installable extension root. Keep manifest.json and index.js here. No bundler. Keep the Git remote chosen by the owner. Never publish without explicit permission.
 
-3.3 adds a native settings panel and independent Chat Completion profile routing. Compatible with NO_OFF_CAMERA_3.2.json, NOC32_Preset.html and existing saves. These assets stay outside Git. Only ask for a sanitized copy when the request actually needs one. Do not copy private game data or credentials into the repository. No changes to the NPC tracker or VectFox.
+Director provides a native settings panel and independent Chat Completion profile routing. Preserve compatibility with existing NO OFF-CAMERA cards, presets and saves. The preset generator lives in `_PRESET/`. Keep personal cards, exported presets and saves outside Git. Only ask for a sanitized copy when the request actually needs one. Do not copy private game data or credentials into the repository. No changes to the NPC tracker or VectFox.
 
 Entry point globalThis.nocDirector32 is registered by generate_interceptor. Keep this identifier, nocDirector32 message metadata, nocSeed32, data.extensions.noc32 and NOC32_SCENE stable. The temporary prompt is distinct from the original chat. The review happens before the narrator. A successful review is stored on the user message before narrative success. Swipes reuse cached state. If troubleshooting phantom admissions after failed generations inspect that boundary first. Profile and settings changes take effect on the next new turn. State display reads the last valid fingerprint. Preview never commits.
 
