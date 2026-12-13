@@ -15,11 +15,19 @@ The chat bar shows the in-game day, time and nearby characters from the latest v
 
 Settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings.
 
-- Automatic mode can skip reviews for up to two short dialogue turns by default. Choose a review every turn to check each new in-game message. Out-of-character messages pause reviews. Swipes reuse saved state.
+- Automatic mode can skip reviews for up to two short dialogue turns by default. Choose a review every turn to check each new in-game message. OOC messages now use a Director review. Pure meta requests pause story time. Swipes reuse the cached plan.
 - The default limits are 2,100 output tokens, ten recent messages and 2,600 characters per message. Higher limits can increase costs.
 - Ratings and NPC intervals guide the model in game minutes. No background timer runs.
 - By default, play continues after a review error. You can choose to stop generation instead. Notifications default to errors only. Debug mode logs technical metadata to the browser console.
 - **Run Simulation** requests a preview and may incur provider charges. It leaves the clock and arrivals unchanged. **Show Current State** reads local data. Both views can reveal spoilers.
+
+## Time and pacing
+
+The Director interprets the current action in context. It can pause, play a scene, cut forward or ask for a narrated transition. There is no prescribed jump length. For example, try **(OOC: Skip some time, narrate it.)**. The Turn Inspector shows the transition in Validation.
+
+For time jumps or deviations the narrator should add one HTML comment before any NPC records, e.g. `<!-- NOC32_REPORT {"elapsedMinutes":45} -->`. The duration covers the whole turn from its start. The active reply determines the displayed clock and the next review. The cached plan stays available for regeneration. The bar shows **Narrated** when a report is applied. Missing, malformed or duplicate reports leave the planned time in effect. The Director uses recent story prose to reconcile people and location at the next full review. The report cannot change private state, casting decisions or NPC records.
+
+Only ordinary player messages that reach the generation interceptor are reviewed. Slash commands consumed by SillyTavern may bypass it. Comments are part of the stored reply and may appear in exports or edit mode. Filters that remove comments before saving prevent reconciliation. Existing replies without reports retain their original timing.
 
 ## Data and limitations
 
