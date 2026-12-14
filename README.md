@@ -1,15 +1,26 @@
-# NO OFF-CAMERA Director
+# Reality TV Director
 
-Director is a SillyTavern extension for single-character NO OFF-CAMERA chats. It reviews the scene before the narrator responds. You can keep your existing character card, preset and saved chats.
+Director is a SillyTavern extension for single-character chats with any card. It reviews the scene before the narrator responds. You can keep your existing character card, preset and saved chats.
 
 ## Installation
 
 1. If you installed Director manually, move the old `noc-director` folder outside the extensions directory as a backup. Keep only one copy active.
 2. Open **Extensions → Install Extension** and enter this repository's Git URL. The SillyTavern server needs read access. Keep credentials out of the URL. For manual installation, place the repository in `public/scripts/extensions/third-party/noc-director` with `manifest.json` at the root of that folder.
-3. Reload SillyTavern and open **NO OFF-CAMERA · Director** under **Extensions**. Use the active Chat Completion connection or select a saved profile with a model. Reopen the panel after editing profiles. **Test Connection** sends a short request without chat data. A response confirms connectivity only.
-4. Send a regular in-game message. After the first successful in-game review, **Show Current State** and **Run Simulation · Preview** can use the saved state. Loading the extension alone sends no model request.
+3. Reload SillyTavern and open **Reality TV Director** under **Extensions**. Use the active Chat Completion connection or select a saved profile with a model. Reopen the panel after editing profiles. **Test Connection** sends a short request without chat data. A response confirms connectivity only.
+4. In **Current chat**, choose a format and save as described below. Send a regular in-game message. After the first successful in-game review, **Show Current State** and **Run Simulation · Preview** can use the saved state. Loading the extension alone sends no model request.
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
+
+## Choose a show for this chat
+
+Version 3.4.1 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+
+1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
+2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On any other card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
+3. For **Custom**, describe the public premise, roles, setting, schedule and stakes in plain text (up to 8,000 characters, no markup, braces or Director tags). Both models receive this text. Keep private information out. For example, “Six chefs share a mountain lodge. A guest judge assigns a team breakfast each morning. The best team after five days wins.” Leave **Possible arrival days** blank for a closed cast, or enter days such as `2, 5, 9` in increasing order at least three days apart. These are opportunities. A production override remains possible for open casts.
+4. Select **Save chat settings**. After a successful review, check **Show Current State** for `cast` with individual names and statuses. For the cooking example you should see the established chefs without a required set of ten villa residents. The narrator establishes new people. The Director tracks their activity from chat evidence. A missing status carries forward as `lastKnown`. Larger casts may require more **Output tokens**.
+
+The choice stays with this chat. Changing the format keeps past events, clock and ratings. Returning to NO OFF-CAMERA reuses its original pairing draw and planned arrival days. If 3.4.0 overwrote the opening draw, Director recovers it from an earlier NO OFF-CAMERA turn when available. Without a surviving copy it draws again. The next new player turn gets a full review. Start a fresh chat for an unrelated show. An existing card or preset can still influence the narrator. Use a compatible premise. The clock defaults to Day 1 at 20:35 on July 12, 2025 unless the opening supplies a time followed by `Day #N`. All formats share the timing, ratings and scene protection rules below.
 
 ## Using Director
 
@@ -17,9 +28,9 @@ The Director tracks time, nearby characters, offscreen activity and production d
 
 The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
-Settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings.
+Outside **Current chat**, settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings.
 
-- Under **Extensions → NO OFF-CAMERA · Director → Simulation**, choose **Automatic** or **Every turn**. In Automatic mode, **Short turns to skip** allows 0–8 consecutive eligible short replies, with a default of 2. Each skipped review advances the planned clock by one minute. Set it to 0 to disable the shortcut. **Every turn** reviews each new eligible player message regardless of that setting. Swipes reuse the cached plan.
+- Under **Extensions → Reality TV Director → Simulation**, choose **Automatic** or **Every turn**. In Automatic mode, **Short turns to skip** allows 0–8 consecutive eligible short replies, with a default of 2. Each skipped review advances the planned clock by one minute. Set it to 0 to disable the shortcut. **Every turn** reviews each new eligible player message regardless of that setting. Swipes reuse the cached plan.
 - The default limits are 2,100 output tokens and ten recent messages. Increasing either can raise costs. Each history entry includes up to the last 2,600 characters of processed text.
 - **NPC activity (game minutes)** guides background activity, with a default of 30 minutes. Ratings follow a separate schedule. No background timer runs.
 - By default, play continues after a review error. You can choose to stop generation instead. Notifications default to errors only. Debug mode logs technical metadata to the browser console.
@@ -72,7 +83,7 @@ For example, a falling rating during a developing intimate scene can leave an in
 
 ## Data and limitations
 
-The selected model receives the premise and cast overview from the card, simulation state and a limited excerpt of chat history. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
+The Director model receives simulation state and limited chat history. Generic reviews use the public show format and message labels. Original NO OFF-CAMERA reviews retain the card premise and cast overview. Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
 
 Director saves the review before narration finishes. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
 

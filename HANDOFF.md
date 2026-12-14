@@ -4,18 +4,25 @@ Read [AGENTS.md](AGENTS.md) first, including its documentation rule for major ch
 
 ## Entry points and compatibility
 
-The repository root is the extension. Keep `manifest.json` and `index.js` here. There is no build step. The manifest's `generate_interceptor` calls `globalThis.nocDirector32`. In `index.js`, `target` limits operation to single-character chats. It checks `data.extensions.noc32.active` and falls back to supported card names when the flag is absent. Preserve the existing identifiers and accept old messages without newer fields.
+The repository root is the extension. Keep `manifest.json` and `index.js` here. There is no build step. The manifest's `generate_interceptor` calls `globalThis.nocDirector32`. In `index.js`, `target` limits operation to single-character chats. The account switch remains authoritative. Explicit chat activation takes precedence over `legacy`, which checks `data.extensions.noc32.active` then the original name pattern when absent. Other cards need no marker and start inactive. Preserve the existing identifiers and accept old messages without newer fields.
 
 | Location | Purpose |
 | --- | --- |
+| `chatMetadata.nocShow` | Chat enable switch, format (noc/custom), public description and possible custom arrival days, saved via saveMetadata |
 | `extensionSettings.nocDirector33` | Account preferences and optional Connection Manager profile ID |
-| `extra.nocSeed32` on the opening message | Initial pairings and planned arrival days |
+| `extra.nocSeed32` on the opening message | NO OFF-CAMERA pairings and planned arrival days, retained across custom reviews |
 | `extra.nocDirector32` on the player message | Cached plan, clock, audience and casting state, keyed by chat fingerprint |
 | `extra.noc33Instruction` on the player message | Exact instruction, mode and fingerprint for the current turn |
 | `[NOC32_SCENE]…[/NOC32_SCENE]` | Temporary system instruction for the narrator |
 | `NOC32_REPORT` in the selected narrator reply | Optional elapsed-time correction for that reply |
 
-`mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review. `directive` takes the world reference from the card description before `<continuity>`. `row` prepares bounded history for the Director. Keep private user data outside Git. Only request sanitized examples when necessary.
+`mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review. `show` selects classic mode only for the original format on a recognized card. There `directive` retains the card description before `<continuity>`, ten coded statuses and seeded pairings. Other chats use `nocFormat` or validated public text as world reference. `inject` quotes that public format for the narrator on regular, short, continued and fallback turns. Pause stays separate. Never put private notes into this setting.
+
+`historyFor` includes message labels for generic reviews. `validate` accepts a variable `cast` array with unique nonempty names (120 characters) and statuses (400). Missing prior entries carry forward with `lastKnown`. Exit information belongs in status. These are private continuity observations. Identity reconciliation and exits depend on model evidence, history and token budget. The narrator and protected tracker retain sole ownership of NPC records. A format switch preserves prior simulation context. `showKey` prevents reuse of an incompatible plan on regeneration or a short turn. Missing keys mean classic. Continue uses the selected reply.
+
+`planFor` uses positional pairing for the default on other cards. Custom shows use explicit days, no seating and no admissions or overrides with an empty list. On returning from Custom, recover a 3.4.0 overwritten opening draw from the latest surviving non-custom plan when available. The original calendar and audience rules apply across formats. `previewShow` uses the selected schema without committing. See [chat setup](README.md#choose-a-show-for-this-chat) for defaults and limits.
+
+`row` prepares bounded history for the Director. Keep private user data outside Git. Only request sanitized examples when necessary.
 
 The seven steps in `policy` start with the live transition decision and three illustrative cases. They end with the non-paused JSON structure. `directive` substitutes the configured game minutes at `[activity interval]`. Keep the response template aligned with `validate` and the separate pause response. `directive` escapes the card text inside `<world_reference>`. Preview and overnight instructions follow the closing tag. Preview treats the history as past context. The overnight adjustment concerns a possible missing interval in live play.
 
@@ -29,11 +36,11 @@ Sources are [OpenAI](https://developers.openai.com/api/docs/guides/prompt-engine
 
 | Check | Guides | Evidence | Result |
 | --- | --- | --- | --- |
-| Identify the role and goal for complex tasks | O M A | Director role, Celeste assessment, narrator ownership | Pass |
+| Identify the role and goal for complex tasks | O M A | Director role, executive producer assessment, narrator ownership | Pass |
 | Separate standing rules from turn input | O M A | System and user messages in `request`, tagged scene instruction apart from chat | Pass |
 | Delimit mixed reference material | O M A | Escaped world reference, XML example group, labeled scene facts with quoted strings | Pass |
 | Organize complex instructions by task | O M A | Seven numbered steps, named narration and timing sections | Pass |
-| Specify response form | O M A | Two JSON shapes, report placement and template, OOC-only reply, OK probe | Pass |
+| Specify response form | O M A | Classic and generic JSON shapes, pause, report placement and template, OOC-only reply, OK probe | Pass |
 | Provide relevant context | O M A | Bounded history and time state for reviews, selected public fields for narration | Pass |
 | Show contrasting cases for ambiguous decisions | O M A | Three transition examples and channel trend scenarios | Pass |
 | Include multiple complete input/output demonstrations for complex tasks | O M A | Decision examples and templates only. Full turns would add cast and story details that could bias narration. | Open |
@@ -64,10 +71,10 @@ The show day rolls at 06:00 local time. Interpret player intent contextually, in
 - The model estimates eight factors for each audience from available footage. `scoreAudience` validates integer arrays, applies `audienceWeights` and rounds the combined score once. Keep the [weight table](README.md#audience-and-scene-pacing), prompt order and smoke assertions aligned. Adult chemistry is the largest overall factor and is independent of romance.
 - `rate` starts at 65 and applies valid estimates on a full review after 120 game minutes or a new `majorResolution`. Either restarts the interval. Keep the last measured trend between checks. `audienceResult` carries the delta, channel changes, trigger and reason into the next review. Invalid scores preserve the previous measurement.
 - `audienceResponse` carries a decline in `declineFrom` until a natural break. Valid scores and a pending or new decline allow a discretionary response. `responded` prevents repeats until a rise clears the response state. A rise also cancels a pending intervention. A protected scene forces `naturalBreak` false, blocking discretionary events, arrivals and optional cuts. Scheduled commitments and offscreen activity follow separate rules. The model judges scene boundaries and relevance.
-- The 20 casting lots in `draws` plan zero to three arrivals with probabilities of 10%, 35%, 50% and 5%. An ordinary admission requires an eligible unused planned day, all earlier slots used, no cancellation that day and at least three days since the previous admission. An override requires an eligible production response and a producer explanation of at least 25 characters. Both require a natural break and an unused day. Only the narrator invents the newcomer. Planned counts do not guarantee actual arrivals.
+- For NO OFF-CAMERA the 20 casting lots in `draws` plan zero to three arrivals with probabilities of 10%, 35%, 50% and 5%. An ordinary admission requires an eligible unused planned day, all earlier slots used, no cancellation that day and at least three days since the previous admission. An override requires an eligible production response and a producer explanation of at least 25 characters. Both require a natural break and an unused day. Only the narrator invents the newcomer. Planned counts do not guarantee actual arrivals.
 
 ## Diagnostics and verification
 
 `sceneState` shows the latest matching state and the current turn's instruction. `snapshot` supplies the local state view and preview. Preview makes one model request and never commits. The progress popup covers reviews and previews. `traceTurn`, `observeTurns` and `renderInspector` provide the optional session-only Turn Inspector. An exact match confirms that the instruction was present in the observed pre-send prompt. It cannot verify model compliance. Traces can contain private text.
 
-Use `node --check index.js` for syntax and `node smoke.cjs` for mocked routing, failure recovery, legacy turns, timing, swipes, audience scoring and intervention gates. Warnings are expected for negative cases. These checks do not verify the live settings UI, actual profiles, target models or VectFox. Keep those limits explicit when handing off a change.
+Use `node --check index.js` for syntax and `node smoke.cjs` for simulated chat controls, generic cast continuity, format changes, preview, mocked routing, failure recovery, legacy turns, timing, swipes, audience scoring and intervention gates. Warnings are expected for negative cases. These checks do not verify the live settings UI, actual profiles, target models or VectFox. Keep those limits explicit when handing off a change.
