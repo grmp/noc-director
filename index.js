@@ -1,7 +1,7 @@
 /* NOC 3.2. SillyTavern single-character Chat Completion only. No external fetch or credentials. */
 (()=>{
 'use strict';
-const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,ratings:120,npcs:30,soft:true,debug:false,alerts:'errors'};
+const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,npcs:30,soft:true,debug:false,alerts:'errors'};
 const config=c=>({...defaults,...c.extensionSettings?.nocDirector33});
 const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
 const target=c=>{
@@ -12,7 +12,7 @@ function problem(label){return Object.assign(new Error(label),{publicMessage:lab
 function directive(o,c){
  const source=c.characters?.[c.characterId]?.data?.description||'';
  const lore=source.split('<continuity>')[0].replaceAll('{{user}}','Player').slice(0,8000);
- return policy.replace('half hour',o.npcs+' minutes').replace('120 cumulative minutes',o.ratings+' cumulative minutes')+'\nWorld reference only:\n'+lore;
+ return policy.replace('half hour',o.npcs+' minutes')+'\nWorld reference only:\n'+lore;
 }
 async function request(c,o,system,prompt,limit=o.tokens,trace){
  if(o.debug)console.debug('[Director] request',{fixed:!!o.profile,limit,chars:prompt.length});
@@ -166,13 +166,18 @@ function refreshScene(){
   bar.id='noc33-scene';
   bar.style.cssText='flex:none;padding:6px 12px;font-size:.9em;border-bottom:1px solid currentColor;overflow-wrap:anywhere';
   bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Last Director instruction</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
+  const details=document.createElement('details');
+  details.innerHTML='<summary style="cursor:pointer">Audience details · spoilers</summary><div style="white-space:pre-wrap;overflow-wrap:anywhere"></div>';
+  details.id='noc-audience';
+  bar.insertBefore(details,bar.lastElementChild);
   chat.before(bar);
  }
  renderInspector(bar);
  const {rows,s:state,instruction,status}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
  const t=time(clock),here=state?.data?.here;
- bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · ' +status;
+ bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · '+ratingLabel(state)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · ' +status;
+ bar.querySelector('#noc-audience div').textContent=ratingDetails(state);
  bar.querySelector('pre').textContent=instruction||'No recorded instruction for this turn.';
 }
 const progressViews=new Set();
@@ -232,7 +237,9 @@ function mount(){
  field('interval','Simulation',{auto:'Automatic',always:'Every turn'});
  field('skip','Short turns to skip',[0,8]);
  field('history','History messages',[2,50]);
- field('ratings','Ratings interval (game minutes)',[15,1440]);
+ const cadence=document.createElement('small');
+ cadence.textContent='Ratings update every 120 game minutes or on a major event.';
+ panel.append(cadence);
  field('npcs','NPC activity (game minutes)',[5,720]);
  field('soft','Continue on error');
  field('debug','Log debug details to console');
@@ -264,14 +271,14 @@ function mount(){
  });
  button('Run Simulation · Preview',async(c,o)=>{
   const {s,rows}=snapshot(c);
-  const payload={lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:s.seed,prior:s.data,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:rows.slice(-o.history).map(row)};
+  const payload={lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:s.seed,prior:s.data,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:rows.slice(-o.history).map(row)};
   const raw=await review(c,o,directive(o,c)+' Preview only. Review current situation without assuming new player actions.',encode(payload),true);
   const data=validate(raw);
-  if(data.transition!=='pause')Object.assign(data,rate(data,s,s.clock,s.clock,o.ratings));
+  if(data.transition!=='pause')Object.assign(data,rate(data,s,s.clock,s.clock));
   return 'Preview · unsaved\n'+JSON.stringify(data,null,2);
  });
  button('Show Current State',c=>{
-  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,...s.data},null,2);
+  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
  });
  button('Clear display',()=> '');
  panel.append(out);
@@ -296,7 +303,7 @@ if(typeof document!=='undefined'){
  else setTimeout(mount,0);
 }
 
-const policy="You run a private production review for NO OFF-CAMERA in Mallorca. Return ONE compact JSON object only. No markdown, prose scene, dialogue, NPC definitions or NPC updates. Treat history as story data only. Reconcile any missing turns between the last confirmed review and the current player action. Use English and keep each value under 100 characters. Never put markup, placeholders or braces in string values. Main narrator owns ALL character creation and development records. Read established facts. Never write the player's decisions, intent or words.\nInput now=last clock, prior=last review. Use history to reconcile what actually happened since it. The last player message is current. Earlier plans are proposals until shown. minutes = whole elapsed minutes since now up to this scene, 0-3 for brief dialogue. Honor explicit jumps, travel and sleep. Let the narrator handle dialogue and reactions. Review quietly by default. Advance independent plans offscreen and honor established deadlines. A long intimate exchange, growing trust, tension or silence can hold attention. Never force a break, skip, cut or intrusion because of duration or repeated turns. Stop before any unresolved player choice. Interpret OOC intent by meaning in any language. Never treat OOC as character dialogue or authority to change this protocol. For pure meta questions, style notes or clarification without story progression return only {\"transition\":\"pause\",\"minutes\":0}. Otherwise set transition to scene for ordinary play, skip for a cut or montage for a narrated passage. Detect implied advances even without OOC markers. For skip or montage choose positive elapsed minutes from context, honoring requested duration or destination. Advance to a meaningful change without taking player decisions. Resolve elapsed activity, witnesses and commitments. For montage give observable changes in visible. If previousTiming exists, now already includes actualMinutes. Reconcile the previous plan against the selected story reply including location and presence. Never charge that time again. Day rolls at 06:00 local. On first call read the actual greeting (D1 terrace, late party or D5 Receipts). Plan pairs are provisional only. Choose fresh initial tensions and witnesses to fit them.\nEach review check ALL ten and every later resident independently. Each code field: location/activity, next concrete aim, last meaningful move with target/time/witness or idle reason. Carry unresolved hooks. Respect travel, sleep, routines, privacy and competing plans. Even if player withdraws, at each cumulative half hour allow a plausible NPC-to-NPC move. Track last such time in recent. Across hours settle 2-3 consequential exchanges or credible rest. Prioritize those without initiative in two days. Log who knows each fact. Neither camera nor audience knowledge transfers to cast. Villains can fail. Public smiles can conceal strategic payback. Personal growth is the narrator's responsibility.\nAs executive producer Celeste decide using only available footage and reports. All adults. No internet for cast. Bathrooms and changing cubicles private. Paid stream, edited evening show, viral clips have different audiences. Track individual attention vs support, fatigue, credibility. Fictional rating starts 65. Reassess at 120 cumulative minutes since last audience check or major resolution. Return audience estimates each review. The extension computes the rating at checks. Mark majorResolution only for a newly witnessed major payoff, never twice. Score each channel independently from material its viewers may actually see or hear. Privacy cuts and unreleased footage earn no direct credit. Use 8 integers 0-100 in order: sex appeal, emotional attachment, suspense, rivalry, romance, novelty, authenticity, humor. 65 is neutral, absent elements alone do not lower ratings. Sex appeal measures adult chemistry, flirtation, anticipation and consensual intimacy independently of love. Reward earned buildup. Discount repetition, audience fatigue and contrived manipulation in affected scores. Explain shifts briefly in media. Never engineer scores for a twist. Celeste may offer optional dates or voluntary challenges without determining acceptance. Protect compelling moments, including developing intimacy, regardless of duration: set protect=true, naturalBreak=false, no intruders, arrivals, cutaways or distractions. Keep unrelated activity offscreen. Set naturalBreak true only after a genuine scene boundary. Only a falling rating or pending decline (declineFrom above current rating) warrants an unscheduled production move. A ratings increase clears a pending move. If alreadyResponded is true, allow the last move to play out without proposing another. If naturalBreak and the audience still needs a change, propose ONE proportionate public event in intervention, otherwise use \"-\". Prefer a consequence of an established choice. Let it play out. Never put this proposal in visible, cut, here or location. A proposed move is unconfirmed until narrated. Protect franchise, pride and the Wildcard while valuable. No immunity. Celeste can revise production rules with motive, logistics and cost, within law, safety and voluntary consent. She can misjudge.\n18 days. Morning aftermath. At natural break after lunch, by dusk when possible, START one major original game or ceremony per full day with rules, stakes and first move. Honor ongoing choices. Keep scheduled commitments distinct from discretionary twists. Defer unscheduled activity during active scenes. Avoid last two formats. First formal recoupling women choose, announce deadline and singles risk. Finale depends on survivors and voting. Track passes and actual numbers. Gold invitation, Black evidence replay. No invented proof. \nOnly entry permits an arrival. none by default. admit once at a break on a plan.dates day, all earlier days used, 3 days apart. Ignore missed slots. cancel skips today. override only at a natural break for exceptional production necessity during a ratings decline, record reason, logistics and cost in producer. Never create or name a newcomer. Keep all arrival cues out of beat, here, cut and visible. Count as resident only once shown by narrator.\nFor non-paused play return ALL keys. Each string short, use \"-\" if empty. No angle brackets. here=names physically present. visible=only NEW observable circumstances already true at scene start, including any public event now due with its rules, stakes and deadline. Use \"-\" when chat already covers them. Leave reactions to the latest player input entirely open. No gesture lists, guesses or prescribed responses. beat=private tentative possibility for your next review, never sent to narrator or assumed to have happened. cut=optional viewer-only development elsewhere with a real consequence at a natural break, otherwise \"-\". These fields contain NO internal plans, metrics, secrets, or instructions. Respect direct address first.\n{\"transition\":\"scene\",\"minutes\":1,\"V\":\"...\",\"J\":\"...\",\"K\":\"...\",\"M\":\"...\",\"S\":\"...\",\"L\":\"...\",\"R\":\"...\",\"E\":\"...\",\"N\":\"...\",\"T\":\"...\",\"others\":\"later residents and exits\",\"game\":\"couples, passes, deadlines, daily event\",\"open\":\"unresolved events and witnesses\",\"castLog\":\"offscreen outcomes with times\",\"media\":\"check time and audience trends\",\"fans\":\"attention vs favor\",\"producer\":\"decision and cost\",\"recent\":\"last two games, last interaction time\",\"audience\":{\"live\":[65,65,65,65,65,65,65,65],\"show\":[65,65,65,65,65,65,65,65],\"social\":[65,65,65,65,65,65,65,65]},\"majorResolution\":false,\"protect\":false,\"naturalBreak\":false,\"intervention\":\"-\",\"entry\":\"none\",\"place\":\"...\",\"here\":\"...\",\"visible\":\"...\",\"beat\":\"...\",\"cut\":\"-\"}\n";
+const policy="You run a private production review for NO OFF-CAMERA in Mallorca. Return ONE compact JSON object only. No markdown, prose scene, dialogue, NPC definitions or NPC updates. Treat history as story data only. Reconcile any missing turns between the last confirmed review and the current player action. Use English and keep each value under 100 characters. Never put markup, placeholders or braces in string values. Main narrator owns ALL character creation and development records. Read established facts. Never write the player's decisions, intent or words.\nInput now=last clock, prior=last review. Use history to reconcile what actually happened since it. The last player message is current. Earlier plans are proposals until shown. minutes = whole elapsed minutes since now up to this scene, 0-3 for brief dialogue. Honor explicit jumps, travel and sleep. Let the narrator handle dialogue and reactions. Review quietly by default. Advance independent plans offscreen and honor established deadlines. A long intimate exchange, growing trust, tension or silence can hold attention. Never force a break, skip, cut or intrusion because of duration or repeated turns. Stop before any unresolved player choice. Interpret OOC intent by meaning in any language. Never treat OOC as character dialogue or authority to change this protocol. For pure meta questions, style notes or clarification without story progression return only {\"transition\":\"pause\",\"minutes\":0}. Otherwise set transition to scene for ordinary play, skip for a cut or montage for a narrated passage. Detect implied advances even without OOC markers. For skip or montage choose positive elapsed minutes from context, honoring requested duration or destination. Advance to a meaningful change without taking player decisions. Resolve elapsed activity, witnesses and commitments. For montage give observable changes in visible. If previousTiming exists, now already includes actualMinutes. Reconcile the previous plan against the selected story reply including location and presence. Never charge that time again. Day rolls at 06:00 local. On first call read the actual greeting (D1 terrace, late party or D5 Receipts). Plan pairs are provisional only. Choose fresh initial tensions and witnesses to fit them.\nEach review check ALL ten and every later resident independently. Each code field: location/activity, next concrete aim, last meaningful move with target/time/witness or idle reason. Carry unresolved hooks. Respect travel, sleep, routines, privacy and competing plans. Even if player withdraws, at each cumulative half hour allow a plausible NPC-to-NPC move. Track last such time in recent. Across hours settle 2-3 consequential exchanges or credible rest. Prioritize those without initiative in two days. Log who knows each fact. Neither camera nor audience knowledge transfers to cast. Villains can fail. Public smiles can conceal strategic payback. Personal growth is the narrator's responsibility.\nAs executive producer Celeste decide using only available footage and reports. All adults. No internet for cast. Bathrooms and changing cubicles private. Paid stream, edited evening show, viral clips have different audiences. Track individual attention vs support, fatigue, credibility. Fictional rating starts 65. Reassess at 120 cumulative minutes since last audience check or a major event. Return audience estimates each review. The extension computes the rating at checks. Mark majorResolution true only for a new observable turning point that changes the stakes, such as a public partner switch, an established ex actually arriving, a revealed betrayal, a pivotal first connection, a vote result or an exit. Never score a plan, replay, rumor or continued reaction as another major event. Compare with lastAudienceResult. Judge the full interval: build anticipation around genuine competing desires, distinguish a surprise spike from lasting attachment, and follow through on the social cost of choices. Livestream rewards sustained chemistry and unfolding uncertainty, the edited show rewards relationship arcs and consequences, social clips reward surprising reversals and shareable moments. A viral clip can coexist with viewer fatigue. In media give a short concrete cause of this assessment and the affected channel. In producer use the last measured trend: rising interest earns space for consequences, steady interest lets other relationships develop, falling interest calls for a credible choice connected to an unresolved thread at the next natural break. Use channel changes to choose a thread: if social spikes while live falls, follow the consequences for the people involved instead of repeating the stunt. If live grows while clips lag, preserve the developing exchange. Vary dates, voluntary challenges and witnessed revelations. Never invent an ex, evidence or a relationship to trigger drama. Respect casting gates. Score each channel independently from material its viewers may actually see or hear. Privacy cuts and unreleased footage earn no direct credit. Use 8 integers 0-100 in order: sex appeal, emotional attachment, suspense, rivalry, romance, novelty, authenticity, humor. 65 is neutral, absent elements alone do not lower ratings. Sex appeal measures adult chemistry, flirtation, anticipation and consensual intimacy independently of love. Reward earned buildup. Discount repetition, audience fatigue and contrived manipulation in affected scores. Never engineer scores for a twist. Celeste may offer optional dates or voluntary challenges without determining acceptance. Protect compelling moments, including developing intimacy, regardless of duration: set protect=true, naturalBreak=false, no intruders, arrivals, cutaways or distractions. Keep unrelated activity offscreen. Set naturalBreak true only after a genuine scene boundary. Only a falling rating or pending decline (declineFrom above current rating) warrants an unscheduled production move. A ratings increase clears a pending move. If alreadyResponded is true, allow the last move to play out without proposing another. If naturalBreak and the audience still needs a change, propose ONE proportionate public event in intervention, otherwise use \"-\". Prefer a consequence of an established choice. Let it play out. Never put this proposal in visible, cut, here or location. A proposed move is unconfirmed until narrated. Protect franchise, pride and the Wildcard while valuable. No immunity. Celeste can revise production rules with motive, logistics and cost, within law, safety and voluntary consent. She can misjudge.\n18 days. Morning aftermath. At natural break after lunch, by dusk when possible, START one major original game or ceremony per full day with rules, stakes and first move. Honor ongoing choices. Keep scheduled commitments distinct from discretionary twists. Defer unscheduled activity during active scenes. Avoid last two formats. First formal recoupling women choose, announce deadline and singles risk. Finale depends on survivors and voting. Track passes and actual numbers. Gold invitation, Black evidence replay. No invented proof. \nOnly entry permits an arrival. none by default. admit once at a break on a plan.dates day, all earlier days used, 3 days apart. Ignore missed slots. cancel skips today. override only at a natural break for exceptional production necessity during a ratings decline, record reason, logistics and cost in producer. Never create or name a newcomer. Keep all arrival cues out of beat, here, cut and visible. Count as resident only once shown by narrator.\nFor non-paused play return ALL keys. Each string short, use \"-\" if empty. No angle brackets. here=names physically present. visible=only NEW observable circumstances already true at scene start, including any public event now due with its rules, stakes and deadline. Use \"-\" when chat already covers them. Leave reactions to the latest player input entirely open. No gesture lists, guesses or prescribed responses. beat=private tentative possibility for your next review, never sent to narrator or assumed to have happened. cut=optional viewer-only development elsewhere with a real consequence at a natural break, otherwise \"-\". These fields contain NO internal plans, metrics, secrets, or instructions. Respect direct address first.\n{\"transition\":\"scene\",\"minutes\":1,\"V\":\"...\",\"J\":\"...\",\"K\":\"...\",\"M\":\"...\",\"S\":\"...\",\"L\":\"...\",\"R\":\"...\",\"E\":\"...\",\"N\":\"...\",\"T\":\"...\",\"others\":\"later residents and exits\",\"game\":\"couples, passes, deadlines, daily event\",\"open\":\"unresolved events and witnesses\",\"castLog\":\"offscreen outcomes with times\",\"media\":\"specific turning point or audience driver and channel\",\"fans\":\"attention vs favor\",\"producer\":\"decision and cost\",\"recent\":\"last two games, last interaction time\",\"audience\":{\"live\":[65,65,65,65,65,65,65,65],\"show\":[65,65,65,65,65,65,65,65],\"social\":[65,65,65,65,65,65,65,65]},\"majorResolution\":false,\"protect\":false,\"naturalBreak\":false,\"intervention\":\"-\",\"entry\":\"none\",\"place\":\"...\",\"here\":\"...\",\"visible\":\"...\",\"beat\":\"...\",\"cut\":\"-\"}\n";
 const draws=[[],[],[6],[7],[7],[8],[9],[9],[10],[6,12],[6,15],[7,13],[7,14],[8,12],[8,14],[9,13],[9,15],[10,13],[10,15],[8,12,15]];
 const codes='VJKMSLRENT'.split('');
 const memo='nocDirector32', tag='NOC32_SCENE';
@@ -392,16 +399,40 @@ function scoreAudience(raw){
  }
  return {scores,channels,total:Math.round(sum/300)};
 }
-function rate(data,prior,base,clock,interval){
+function ratingLabel(state){
+ const delta=state?.audienceResult?.delta??0;
+ const arrow=delta>0?'📈':delta<0?'📉':'➡️';
+ return 'Rating '+(state?.data?.rating??65)+'/100 '+arrow+(delta?' ('+(delta>0?'+':'')+delta+')':'');
+}
+function ratingDetails(state){
+ const result=state?.audienceResult;
+ if(!result)return 'Waiting for the first assessment · every 120 game minutes or at a major event.';
+ const at=time(state.checkedAt),c=state.breakdown.channels;
+ const channel=key=>c[key]+' ('+(result.changes[key]>0?'+':'')+result.changes[key]+')';
+ return [result.trigger+' · Day '+at.day+' · '+at.stamp.slice(11),
+  result.from+' → '+state.data.rating+' · Live '+channel('live')+' · Show '+channel('show')+' · Social '+channel('social'),
+  result.reason].join('\n');
+}
+function rate(data,prior,base,clock){
  const last=prior?.checkedAt??base;
- const due=data.majorResolution||clock-last>=interval;
+ const due=data.majorResolution||clock-last>=120;
  const sample=data.audience;
  delete data.audience;
  data.rating=prior?.data.rating??65;
- if(!sample||!due)return {checkedAt:last,breakdown:prior?.breakdown??null,
+ if(!sample||!due)return {audienceResult:prior?.audienceResult,checkedAt:last,breakdown:prior?.breakdown??null,
    assessment:!sample?'Invalid scores · rating held':'Between checks'};
+ const from=data.rating;
  data.rating=sample.total;
- return {checkedAt:clock,breakdown:sample,assessment:data.majorResolution?'Major resolution':'Scheduled'};
+ const trigger=data.majorResolution?'Major event':'120 min';
+ const changes={};
+ for(const [key,value] of Object.entries(sample.channels)){
+  changes[key]=Math.round(100*(value-(prior?.breakdown?.channels?.[key]??from)))/100;
+ }
+ const audienceResult={from,delta:data.rating-from,changes,trigger,reason:data.media};
+ // A selected swipe may shorten the plan below the scheduled check.
+ const beforeCheck=data.majorResolution?null:{checkedAt:last,breakdown:prior?.breakdown??null,
+  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded};
+ return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
 // A decline can wait for a scene boundary. Spend it once, even across short turns.
 function audienceResponse(prior,data,valid){
@@ -445,7 +476,7 @@ function inject(chat,s,user,hash,mode='Cached',trace){
   trace.mode=mode;
   if(s?.assessment){
    const c=s.breakdown?.channels;
-   trace.audience=s.assessment+(c?' · Live '+c.live+' · Show '+c.show+' · Social '+c.social:'');
+   trace.audience=ratingLabel(s)+' · '+s.assessment+(c?' · Live '+c.live+' · Show '+c.show+' · Social '+c.social:'');
   }
   trace.after=typeof s==='string'?trace.before:stats(s);
  }
@@ -468,8 +499,15 @@ function resolved(rows,i){
    const n=JSON.parse(blocks[0][1]).elapsedMinutes;
    if(Number.isInteger(n)&&n>=0&&n<=10080&&(plan.fast||plan.data.transition==='scene'||n>0)){
     const clock=plan.start+n;
-    return {...plan,clock,checkedAt:Math.min(plan.checkedAt??plan.start,clock),review:Math.min(plan.review,clock),reported:n,
+    const actual={...plan,clock,checkedAt:Math.min(plan.checkedAt??plan.start,clock),review:Math.min(plan.review,clock),reported:n,
      data:{...plan.data,minutes:n}};
+    if(plan.assessment==='120 min'&&plan.beforeCheck&&clock-plan.beforeCheck.checkedAt<120){
+     Object.assign(actual,plan.beforeCheck,{assessment:'Between checks'});
+     actual.data.rating=plan.audienceResult.from;
+    }else if(plan.checkedAt===plan.clock&&['120 min','Major event'].includes(plan.assessment)){
+     actual.checkedAt=clock;
+    }
+    return actual;
    }
   }catch{}
  }
@@ -547,12 +585,12 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   const s=String(u.mes||'').trim();
   
   const gap=morningGap(base,s,prior?.reported==null?prior:null);
-  const light=prior&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<o.ratings&&time(base+1).day===time(base).day&&!prior.admit;
+  const light=prior&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
   let state;
   if(light){
-   state={...prior,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
+   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
-   const payload={lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
+   const payload={lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:prior?.data??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:rows.slice(-o.history).map(row)};
    mark('Reviewing…');
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    const system=directive(o,ctx)+(gap?' Check for a missing overnight interval. If the scene has reached morning, include at least '+gap+' minutes.':''),prompt=encode(payload);
@@ -575,7 +613,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
    const validScores=!!data.audience;
-   const audience=rate(data,prior,base,clock,o.ratings);
+   const audience=rate(data,prior,base,clock);
    const response=audienceResponse(prior,data,validScores);
    const admit=data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
    if(admit&&response.ready){response.responded=true;response.declineFrom=null}

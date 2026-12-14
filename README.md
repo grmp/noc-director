@@ -17,7 +17,7 @@ Settings apply to all supported chats for your SillyTavern account. A fixed prof
 
 - Automatic mode can skip reviews for up to two short dialogue turns by default. Choose a review every turn to check each new in-game message. OOC messages now use a Director review. Pure meta requests pause story time. Swipes reuse the cached plan.
 - The default limits are 2,100 output tokens, ten recent messages and 2,600 characters per message. Higher limits can increase costs.
-- Ratings and NPC intervals guide the model in game minutes. No background timer runs.
+- Ratings update every 120 game minutes or on a major event. The NPC interval guides background activity. No background timer runs.
 - By default, play continues after a review error. You can choose to stop generation instead. Notifications default to errors only. Debug mode logs technical metadata to the browser console.
 - **Run Simulation** requests a preview and may incur provider charges. It leaves the clock and arrivals unchanged. **Show Current State** reads local data. Both views can reveal spoilers.
 
@@ -31,7 +31,7 @@ Only ordinary player messages that reach the generation interceptor are reviewed
 
 ## Audience and scene pacing
 
-The simulated rating starts at 65. At the configured game-time interval or a newly resolved major event, the extension averages three equally weighted channel scores and rounds once. The Director estimates each factor from material available to that audience. Its estimates include buildup, repetition, fatigue and the impact of contrived drama. The table gives percentages in the same order as the score arrays in **Show Current State**.
+The simulated rating starts at 65. At the first full review after 120 game minutes have elapsed or on a new major event, the extension averages three equally weighted channel scores and rounds once. The Director estimates each factor from material available to that audience. Its estimates include buildup, repetition, fatigue and the impact of contrived drama. The table gives percentages in the same order as the score arrays in **Show Current State**.
 
 | Factor | Live | Evening show | Social | Overall |
 |---|---:|---:|---:|---:|
@@ -43,6 +43,10 @@ The simulated rating starts at 65. At the configured game-time interval or a new
 | Novelty | 6 | 6 | 18 | 10 |
 | Authenticity | 7 | 5 | 3 | 5 |
 | Humor | 5 | 3 | 7 | 5 |
+
+The scene bar shows the last measured change (📈 up, 📉 down, ➡️ steady or initial). Expand **Audience details** to inspect the trigger, game time, three channel changes and the Director’s explanation. The trend persists across ordinary turns. A major event resets the 120-minute interval. A long jump generates one assessment for the elapsed story. Older custom rating intervals no longer apply.
+
+The Director judges whether a new event changes the stakes. A public partner switch, a consequential reveal or a pivotal first connection can qualify. Rumors and repeated reactions alone should not. The next review receives the measured changes so production can follow a developing relationship or address the fallout of a viral moment.
 
 The Turn Inspector shows channel scores after the first valid assessment. Invalid scores preserve the previous rating. A decline can prompt one discretionary intervention at a natural break. A rise clears the pending intervention. Protected scenes suppress production cues, arrivals and cutaways. Scheduled commitments and independent character choices continue. Scene classification and the underlying estimates depend on the model.
 

@@ -55,7 +55,7 @@ current.extensionSettings={connectionManager:{profiles:[{id:'alt',mode:'cc',mode
 let sent;
 current.ConnectionManagerRequestService={sendRequest:async(...a)=>{sent=a;return {content:JSON.stringify(data)}}};
 chat.at(-1).mes='Another turn';assert((await run()).includes('Tom'));
-assert.equal(sent[0],'alt');assert.equal(sent[2],3210);assert(sent[1][0].content.includes('47 minutes'));assert(sent[1][0].content.includes('76 cumulative'));assert.equal(calls,before);
+assert.equal(sent[0],'alt');assert.equal(sent[2],3210);assert(sent[1][0].content.includes('47 minutes'));assert(sent[1][0].content.includes('120 cumulative'));assert.equal(calls,before);
 current.extensionSettings.connectionManager.profiles=[];
 chat.at(-1).mes='Missing';assert((await run()).includes('lastConfirmedTime'));assert.equal(calls,before);
 current.extensionSettings.nocDirector33.soft=false;await run('normal',true);
@@ -168,13 +168,27 @@ async function assess(audience,minutes,majorResolution=false,protect=false){
  assert(!msg.includes('audience')&&!msg.includes('majorResolution'));
  return msg;
 }
+const {ratingLabel,ratingDetails}=vm.runInNewContext(code.slice(code.indexOf('function time('),code.indexOf('function opening('))+code.slice(code.indexOf('function ratingLabel('),code.indexOf('function rate('))+';({ratingLabel,ratingDetails})');
+assert.equal(ratingLabel(null),'Rating 65/100 ➡️');
+assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 const oldCheck=saved().checkedAt;
 await assess(scores(90),119);
 assert.equal(saved().data.rating,57);
 assert.equal(saved().checkedAt,oldCheck);
+assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
+assert.equal(input.lastAudienceResult.delta,-4);
 await assess(scores(90),1);
 assert.equal(saved().data.rating,90);
 assert.equal(saved().checkedAt,oldCheck+120);
+assert.equal(ratingLabel(saved()),'Rating 90/100 📈 (+33)');
+assert.match(ratingDetails(saved()),/120 min.*\n.*Live 90 .\+33/);
+await assess(scores(90),1,true);
+assert.equal(ratingLabel(saved()),'Rating 90/100 ➡️');
+assert.equal(saved().checkedAt,oldCheck+121);
+assert.match(ratingDetails(saved()),/Major event/);
+await assess(scores(10),119);
+assert.equal(saved().data.rating,90);
+assert.equal(saved().checkedAt,oldCheck+121);
 for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
  const a=scores(0);
  for(const values of Object.values(a))values[i]=100;
@@ -193,5 +207,15 @@ assert.equal(saved().data.rating,5);
 assert.match(saved().assessment,/Invalid scores/);
 await assess(scores(100),1);
 assert.equal(saved().data.rating,100);
+// The selected narrator report can move a scheduled check back below threshold.
+await assess(scores(50),120);
+assert.equal(saved().data.rating,50);
+chat.push({mes:passage(100)},{is_user:true,mes:'I wait.'});
+data.minutes=19;data.audience=scores(40);
+await run();
+assert.equal(saved().data.rating,100);
+assert.equal(ratingLabel(saved()),'Rating 100/100 📈 (+95)');
+await assess(scores(80),1);
+assert.equal(saved().data.rating,80);
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});
