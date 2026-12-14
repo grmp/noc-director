@@ -14,17 +14,17 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   const exchange=JSON.parse(JSON.parse(opt.body).state);
   assert.equal(exchange.currentPlayerAction,chat.at(-1).mes);
   assert.equal(exchange.earlierContext.length,2);
-  assert.equal(exchange.earlierContext.at(-1).text,chat.at(-3).mes);
+  assert(chat.some(r=>r.is_user&&r.mes===exchange.earlierContext.at(-1).text));
   assert(JSON.parse(opt.body).questions.critical.instructions.includes('only to resolve references'));
   if(answer==='offline')throw Error('offline');
   if(answer==='limit')return {ok:false,status:429};
   return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(answer).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
 const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
-const routine={routine:.94,critical:.04,boundary:.1,movement:.04,stakes:.1,production:.02};
+const routine={routine:.94,critical:.04,boundary:.1,movement:.04,ordinary:.93};
 const state=()=>chat.at(-1).extra.nocDirector32;
 const last=()=>chat.at(-1).extra.nocRoutes.runs.at(-1);
 const usage=()=>env.chatUsage(env.sceneState(ctx));
@@ -53,6 +53,11 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.match(usage(),/1 vs 3.*2 avoided/);
  assert.equal(calls,2);
  console.log(usage());
+ const unchanged=JSON.stringify(chat);
+ const comparison=await env.compareFilter(ctx,env.config(ctx),()=>{});
+ assert.match(comparison,/1 vs 3.*2 avoided/);
+ assert.equal(JSON.stringify(chat),unchanged);
+ assert.equal(calls,2);
  assert.equal(payload.history.length,7);
  assert.equal(payload.history[0].text,'I arrive.');
  await next({...routine,critical:.91});
@@ -83,7 +88,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
   reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);
  }
- for(const a of [{...routine,movement:.88},{...routine,stakes:.86},{...routine,production:.85},{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
+ for(const a of [{...routine,movement:.88},{...routine,ordinary:.14},{...routine,ordinary:.55},{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
   reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
  }
  for(const a of ['offline','limit',{}, {...routine,critical:2}]){

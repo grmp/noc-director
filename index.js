@@ -232,11 +232,10 @@ function decisionManager(panel,get){
 // Ask only about the latest exchange. Older story beats are context, not new changes.
 const filterQuestions={
  routine:'Is the last player message just ordinary in-scene dialogue, listening, a gesture or a minor reaction that fits in one minute with the same people and place? Answer no for OOC, a time jump, a consequential choice, a commitment or scene change.',
- critical:'Does currentPlayerAction contain OOC, a time jump, travel, a binding decision, or acceptance of a real commitment? Yes for real consequences, even a brief yes to a serious offer. No for banter, jokes about imaginary rules, opinions, gestures or ordinary conversation.',
- movement:'Does the latest narration or current action actually change who is present or where the scene takes place? Count arrivals, departures and travel. Exclude movements within the same conversation and references to other places.',
- stakes:'Does a consequential new fact become known, a binding decision get made or a conflict reach a decisive outcome in this exchange? Count revelations that change relationships. Exclude small talk, emotional reactions, speculation, and discussion of already established facts.',
- production:'Is an actual announcement, deadline, vote, elimination, scheduled commitment or show event newly issued, underway, due or resolved? No for speculation about producers, cameras, voting strategy or future possibilities without an actual event.',
- boundary:'Does the latest exchange end the current scene or move to another activity, leaving a genuine opening for a production intervention or cutaway? A pause within an ongoing conversation is not a scene ending.'
+ critical:'Is the player explicitly issuing an out-of-character instruction, requesting a time jump, accepting a binding offer or committing to a consequential action now? Answer no for figurative remarks, questions, jokes or references to a future possibility.',
+ movement:'Has a participant actually entered or left the current conversation, or has someone moved to a different location in latestNarration or currentPlayerAction? Count crossing to another room. Exclude moving within a room, future plans and retelling past events.',
+ ordinary:'Is this exchange ordinary interaction with no decisive change to relationships, commitments, stakes or show rules? Answer yes for discussion, personal anecdotes, flirting, jokes, reactions, tentative suggestions and remarks about existing conflicts. Answer no for a real new revelation, alliance, binding agreement, vote, show announcement, deadline, scheduled obligation or resolved conflict.',
+ boundary:'Does the current scene actually conclude now or switch activities? A pause, a suggestion or a question within the same conversation is not a scene ending.'
 };
 function decisionState(rows,active=false){
  const history=rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',
@@ -273,14 +272,15 @@ async function filterDecision(session,rows,baseline,required){
   skip=baseline;
   reason='API fallback to 3.12 · '+(skip?'eligible short dialogue':'review required');
  }else if(!required){
-  const risk=['critical','movement','stakes','production','boundary'].sort((a,b)=>scores[b]-scores[a])[0];
-  const reasons={critical:'Consequential player action or OOC',movement:'Location or attendance change',stakes:'New information or commitment',production:'Production or schedule',boundary:'Scene boundary'};
+  const risk=['critical','movement','boundary'].sort((a,b)=>scores[b]-scores[a])[0];
+  const reasons={critical:'Consequential player action or OOC',movement:'Location or attendance change',boundary:'Scene boundary'};
   if(scores[risk]>=0.7)reason=reasons[risk];
-  else if(scores.routine>=0.7&&scores[risk]<=0.3){
+  else if(scores.ordinary<=0.3)reason='Stakes, production or commitments changed';
+  else if(scores.routine>=0.7&&scores.ordinary>=0.7&&scores[risk]<=0.3){
    skip=true;reason='Routine continuation with no material change or break';
-  }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain assessment · '+(scores[risk]>0.3?risk:'routine');
+  }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain assessment · '+(scores[risk]>0.3?risk:scores.ordinary<0.7?'stakes':'routine');
  }
- return {version:3,answer,reason,skip,fallback:!valid,baseline:!baseline,calls:0,input:0,output:0};
+ return {version:4,answer,reason,skip,fallback:!valid,baseline:!baseline,calls:0,input:0,output:0};
 }
 async function observeDecision(c,trace,rows){
  const session=observer;
@@ -440,9 +440,56 @@ function routeUsage(runs){
 function chatUsage({rows,fp}){
  const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
  if(!runs.length)return '';
- const current=runs.filter(r=>r.version===3);
+ const current=runs.filter(r=>r.version===4);
  const total='Active filter · '+runs.length+(runs.length===1?' decision':' decisions')+' in this chat\n'+routeUsage(runs);
- return current.length&&current.length<runs.length?total+'\nCurrent filter · '+current.length+' decisions\n'+routeUsage(current):total;
+ return current.length&&current.length<runs.length?total+'\nCurrent filter · '+current.length+(current.length===1?' decision':' decisions')+'\n'+routeUsage(current):total;
+}
+// Read-only paired comparison on recorded inputs. Never replace a plan or
+// generate an alternate narrator response. Keep simulated counts out of usage.
+async function compareFilter(c,o,progress){
+ const session=observer;
+ if(!session?.active||session.chat!==c.getCurrentChatId()||session.character!==c.characterId||!target(c))throw problem('Enable the active filter in this chat first.');
+ const {rows,fp}=sceneState(c),format=show(c),cases=[];
+ let turn=0;
+ for(let i=0;i<rows.length;i++){
+  if(!rows[i].is_user)continue;
+  turn++;
+  const run=routesFor(rows[i],fp[i]).at(-1);
+  if(run)cases.push({i,turn,run});
+ }
+ const sample=cases.slice(-25);
+ if(!sample.length)throw problem('No saved active decisions in this chat.');
+ const outputs=sample.filter(x=>x.run.output).map(x=>x.run.output);
+ const output=Math.ceil(outputs.reduce((a,b)=>a+b,0)/(outputs.length||1));
+ const measured=[],lines=[];
+ let skips=0,last=-1;
+ function check(){
+  const now=SillyTavern.getContext();
+  if(observer!==session||session.chat!==now.getCurrentChatId()||session.character!==now.characterId||!target(now)||
+   show(now).key!==format.key||JSON.stringify(config(now))!==JSON.stringify(o)||pending||
+   now.chat.filter(r=>!r.is_system).length!==rows.length||fingerprint(rows).at(-1)!==fp.at(-1))throw problem('Comparison stopped. Chat or settings changed.');
+ }
+ for(const {i,turn,run} of sample){
+  check();
+  progress('Checking saved turn '+turn+' · '+(measured.length+1)+'/'+sample.length);
+  const recent=rows.slice(0,i+1),plan=rows[i-2]?.extra?.[memo];
+  const prior=plan?.hash===fp[i-2]?resolved(rows,i-2):null;
+  if(last!==i-2)skips=prior?.skips||0;
+  const base=prior?.clock??opening(rows[0]?.mes);
+  const manual=rows[i].extra?.[memo]?.assessment==='Manual'||run.reason==='Manual rating requested';
+  const gap=morningGap(base,String(rows[i].mes),prior?.reported==null?prior:null);
+  const required=requiredReview(prior&&{...prior,skips},plan,base,prior?.cutSince??base,o,manual,gap,!!run.error,!!prior,format,recent);
+  const trial=await filterDecision(session,recent,!run.baseline,required);
+  check();
+  if(trial.fallback)throw problem('Comparison stopped at turn '+turn+' · '+trial.answer);
+  trial.calls=Number(!trial.skip);
+  trial.input=run.originalInput??run.input;
+  trial.output=trial.calls?(run.output||output):0;
+  measured.push(trial);
+  lines.push('Turn '+turn+' · '+(trial.skip?'Reuse':'Review')+' · '+trial.reason+' · '+trial.answer);
+  skips=trial.skip?skips+1:0;last=i;
+ }
+ return ['Replay estimate only · '+measured.length+' saved turns · no Director calls',routeUsage(measured),...lines].join('\n');
 }
 function decisionEntries({rows,fp,turn}){
  const entries=[];
@@ -795,6 +842,7 @@ function mount(){
   if(!reply?.trim())throw problem('Empty response');
   return 'Response received · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Active connection');
  });
+ button('Compare filter · up to 25 paid Decision requests',(c,o)=>compareFilter(c,o,t=>{out.textContent=t}));
  button('Run Simulation · Preview',previewShow);
  button('Show Current State',c=>{
   const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
