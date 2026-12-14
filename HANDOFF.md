@@ -17,7 +17,32 @@ The repository root is the extension. Keep `manifest.json` and `index.js` here. 
 
 `mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review. `directive` takes the world reference from the card description before `<continuity>`. `row` prepares bounded history for the Director. Keep private user data outside Git. Only request sanitized examples when necessary.
 
-The numbered sections in `policy` end with the non-paused JSON structure. Keep it aligned with `validate` and the separate pause response. `directive` escapes the card text inside `<world_reference>`. Preview and overnight instructions follow the closing tag.
+The seven steps in `policy` start with the live transition decision and three illustrative cases. They end with the non-paused JSON structure. `directive` substitutes the configured game minutes at `[activity interval]`. Keep the response template aligned with `validate` and the separate pause response. `directive` escapes the card text inside `<world_reference>`. Preview and overnight instructions follow the closing tag. Preview treats the history as past context. The overnight adjustment concerns a possible missing interval in live play.
+
+`sceneContext` formats the fields selected by `brief` and `fallback` as one line per field. The text inside the scene tags is display and model input, not a JSON interface. Custom readers that parse its old punctuation need updating. Stored instructions retain their original text until replaced. `sceneVoice` supplies narration guidance, while `pauseNote` stands alone. The connection test asks only for OK and still accepts any nonempty reply.
+
+### Prompt review
+
+This is a local design checklist, not a vendor score or a model evaluation. Review the rendered Director request (including preview and overnight variants), narrator instruction (including short turns, continuations, pauses and recovery) and connection probe. Apply examples and data boundaries only where the task requires them. Each row counts once per cited guide. A pass requires the property on every applicable path.
+
+Sources are [OpenAI](https://developers.openai.com/api/docs/guides/prompt-engineering) (O), [Mistral](https://docs.mistral.ai/inference/prompting) (M) and [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) (A).
+
+| Check | Guides | Evidence | Result |
+| --- | --- | --- | --- |
+| Identify the role and goal for complex tasks | O M A | Director role, Celeste assessment, narrator ownership | Pass |
+| Separate standing rules from turn input | O M A | System and user messages in `request`, tagged scene instruction apart from chat | Pass |
+| Delimit mixed reference material | O M A | Escaped world reference, XML example group, labeled scene facts with quoted strings | Pass |
+| Organize complex instructions by task | O M A | Seven numbered steps, named narration and timing sections | Pass |
+| Specify response form | O M A | Two JSON shapes, report placement and template, OOC-only reply, OK probe | Pass |
+| Provide relevant context | O M A | Bounded history and time state for reviews, selected public fields for narration | Pass |
+| Show contrasting cases for ambiguous decisions | O M A | Three transition examples and channel trend scenarios | Pass |
+| Include multiple complete input/output demonstrations for complex tasks | O M A | Decision examples and templates only. Full turns would add cast and story details that could bias narration. | Open |
+| Resolve conflicting instructions | M A | Live versus preview, pause exits early, private beat separate from public fields | Pass |
+| Prefer descriptive scales | M | Numeric arrays required by `scoreAudience` despite verbal anchors | Open |
+| Explain the reason for critical constraints | A | Previous elapsed time already included, limited knowledge from available footage | Pass |
+| Keep reusable instructions before variable reference material | O | Stable policy precedes card and history, except configured activity interval | Pass |
+
+Equal weighting gives OpenAI 8/9, Mistral 8/10 and Anthropic 9/10. Recheck against the linked guidance when changing prompts. The checklist covers prompt design across providers. It excludes model selection, API-specific features and tool use. The smoke checks validate structure and routing locally. They cannot establish compliance by a live model.
 
 ## Turn lifecycle
 

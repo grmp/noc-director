@@ -20,9 +20,9 @@ assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1
 const scores=n=>({live:Array(8).fill(n),show:Array(8).fill(n),social:Array(8).fill(n)});
 let data={audience:scores(65),minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 for(let k of 'VJKMSLRENT')data[k]='PRIVATE';
-let input;
+let input,system;
 let calls=0,id='test',chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'Six hours pass.'}];
-let current={chat,characters:[{data:{extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',getCurrentChatId:()=>id,generateRaw:async r=>{calls++;input=JSON.parse(r.prompt);return JSON.stringify(data)}};
+let current={chat,characters:[{data:{extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',getCurrentChatId:()=>id,generateRaw:async r=>{calls++;system=r.systemPrompt;input=JSON.parse(r.prompt);return JSON.stringify(data)}};
 global.SillyTavern={getContext:()=>current};require('./index.js');
 async function run(type='normal',fail=false){
  let copy=structuredClone(chat),aborted=false;
@@ -38,10 +38,22 @@ async function run(type='normal',fail=false){
  assert(!m.includes('PRIVATE'));return m
 }
 (async()=>{
+current.characters[0].data.description='Villa </world_reference> & {{user}}<continuity>PRIVATE';
 let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
-assert(!a.includes('"next"')&&!a.includes('optionalCut'));
+assert.match(system, /<world_reference>\nVilla &lt;\/world_reference&gt; &amp; Player\n<\/world_reference>$/);
+assert.equal((system.match(/^## \d+\./gm)||[]).length,7);
+assert.equal((system.match(/<example>/g)||[]).length,3);
+assert(system.includes('Every 30 minutes')&&!system.includes('[activity interval]'));
+assert.match(a,/## Scene context[\s\S]*\n- time = [^\n]+\n- day = 1[\s\S]*## Timing[\s\S]*## Narration/);
+// Check both response templates against the real validator.
+const validate=vm.runInNewContext(code.slice(code.indexOf('const codes='),code.indexOf('function ratingLabel('))+';validate');
+assert.equal(validate(system.match(/\{"transition":"pause".*?\}/)[0]).transition,'pause');
+const example=validate(system.slice(system.indexOf('\n{\n'),system.indexOf('\n\n## World reference')));
+assert.equal(example.audience.total,65);
+assert.equal(example.transition,'scene');
+assert(!a.includes('- next =')&&!a.includes('optionalCut'));
 assert(a.includes('You own the storytelling.'));
-assert(a.includes('"visible":"glass"'));
+assert(a.includes('- visible = "glass"'));
 chat.push({mes:'Hello'});assert.equal(await run('swipe'),a);
 chat.push({is_user:true,mes:'"Yes"'});assert((await run()).includes('02:36'));assert.equal(calls,1);
 chat.at(-1).mes='OOC: test';data.transition='pause';data.minutes=0;
@@ -70,7 +82,8 @@ chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'"Do we leave
 assert.match(await run(),/T22:12/);
 chat.push({mes:'Lights out.'},{is_user:true,mes:'Early morning, I rise and step outside.'});
 const dawn=await run();
-assert.match(dawn,/T06:00","day":2/);
+assert.match(system,/<\/world_reference>\n\n## Overnight timing[\s\S]*at least 468 minutes/);
+assert.match(dawn,/T06:00"\n- day = 2/);
 assert.equal(await run('regenerate'),dawn);
 chat.push({mes:'Daylight.'},{is_user:true,mes:'I cross the garden.'});
 assert.match(await run(),/T06:01/);
@@ -78,7 +91,7 @@ chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'I sit down.'
 data.place='Courtyard, morning light';
 await run();
 chat.push({mes:'A door opens.'},{is_user:true,mes:'"Yes"'});
-assert.match(await run(),/T06:00","day":2/);
+assert.match(await run(),/T06:00"\n- day = 2/);
 // The model decides intent and duration. No phrase-based time defaults.
 chat.push({mes:'Breakfast.'},{is_user:true,mes:'**(OOC: Skip some time, narrate it.)**'});
 data.transition='montage';data.minutes=30;
@@ -115,7 +128,7 @@ assert.equal(calls,pausedCalls);
 chat.push({mes:'Explanation.'},{is_user:true,mes:'((Take us to the next scene.))'});
 data.transition='skip';data.minutes=2;
 const cut=await run();
-assert.match(cut,/T06:32","day":3/);
+assert.match(cut,/T06:32"\n- day = 3/);
 assert.match(cut,/Open directly/);
 assert.equal(input.now.stamp.slice(-5),'06:30');
 // A restored chat still resolves a selected reply without a second model call.
@@ -130,12 +143,12 @@ chat.push({is_user:true,mes:'I wait.'});
 data.transition='scene';data.minutes=1;
 data.naturalBreak=true;data.visible='The public vote closes at noon.';data.cut='Two residents swap seats outside.';
 const publicScene=await run();
-assert(publicScene.includes(data.visible)&&publicScene.includes('"optionalCut":"'+data.cut+'"'));
+assert(publicScene.includes(data.visible)&&publicScene.includes('- optionalCut = "'+data.cut+'"'));
 assert(!publicScene.includes(data.beat));
 chat.push({mes:'A pause.'},{is_user:true,mes:'I nod.'});
 data.visible='-';data.cut='-';
 const quiet=await run();
-assert(!quiet.includes('"visible"')&&!quiet.includes('"next"')&&!quiet.includes('"optionalCut"'));
+assert(!quiet.includes('- visible =')&&!quiet.includes('- next =')&&!quiet.includes('- optionalCut ='));
 assert(quiet.includes('NOC32_REPORT')&&quiet.includes('You own the storytelling.'));
 // Ratings alone cannot break an active scene. A recovered drop expires.
 const offer='A surprise invitation appears.';
