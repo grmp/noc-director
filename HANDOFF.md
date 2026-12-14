@@ -17,6 +17,8 @@ The repository root is the extension. Keep `manifest.json` and `index.js` here. 
 
 `mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review. `directive` takes the world reference from the card description before `<continuity>`. `row` prepares bounded history for the Director. Keep private user data outside Git. Only request sanitized examples when necessary.
 
+The numbered sections in `policy` end with the non-paused JSON structure. Keep it aligned with `validate` and the separate pause response. `directive` escapes the card text inside `<world_reference>`. Preview and overnight instructions follow the closing tag.
+
 ## Turn lifecycle
 
 1. The interceptor reads the original non-system history and requires a separate temporary prompt array. `fingerprint` covers the message sequence through each turn. Reuse matching plans on regeneration and swipes. Resolve the selected reply when continuing or finding prior state. Edits can invalidate later fingerprints.

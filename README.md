@@ -15,7 +15,7 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 
 The Director tracks time, nearby characters, offscreen activity and production decisions. The narrator writes the scene, chooses how characters react and maintains NPC records. A Director review can leave a conversation uninterrupted.
 
-The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. **Previous state** means the bar still uses an earlier valid review.
+The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. For a regular scene, the instruction separates scene context, optional timing guidance and narration. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
 Settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings.
 
