@@ -19,7 +19,7 @@ const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
 assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
 const scores=n=>({live:Array(8).fill(n),show:Array(8).fill(n),social:Array(8).fill(n)});
 let data={audience:scores(65),minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
-for(let k of 'VJKMSLRENT')data[k]='PRIVATE';
+data.cast=[{name:'Selin',status:'PRIVATE'}];
 let input,system;
 let calls=0,id='test',chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'Six hours pass.'}];
 let current={chat,characters:[{data:{extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',getCurrentChatId:()=>id,generateRaw:async r=>{calls++;system=r.systemPrompt;input=JSON.parse(r.prompt);return JSON.stringify(data)}};
@@ -38,17 +38,25 @@ async function run(type='normal',fail=false){
  assert(!m.includes('PRIVATE'));return m
 }
 (async()=>{
+current.characters[0].data.character_book={entries:[{content:'PRIVATE LORE'}]};
 current.characters[0].data.description='Villa </world_reference> & {{user}}<continuity>PRIVATE';
 let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
-assert.match(system, /<world_reference>\nVilla &lt;\/world_reference&gt; &amp; Player\n<\/world_reference>$/);
+const sharedPolicy=system,defaultFormat=input.showFormat;
+assert.match(defaultFormat,/Villa Mirador/);
+assert(!/PRIVATE|Villa|Mallorca|Celeste|world_reference|[Mm]irador|recoupling|18-day|"V":/.test(system));
+assert.equal(input.privateContext.entries[0].content,'PRIVATE LORE');
+assert.match(input.privateContext.card.description,/PRIVATE/);
+assert(!JSON.stringify(chat).includes('PRIVATE LORE'));
+assert.equal(input.preview,false);
+assert.match(a,/## Public show format/);
 assert.equal((system.match(/^## \d+\./gm)||[]).length,7);
 assert.equal((system.match(/<example>/g)||[]).length,3);
-assert(system.includes('Every 30 minutes')&&!system.includes('[activity interval]'));
+assert.equal(input.activityMinutes,30);
 assert.match(a,/## Scene context[\s\S]*\n- time = [^\n]+\n- day = 1[\s\S]*## Timing[\s\S]*## Narration/);
 // Check both response templates against the real validator.
 const validate=vm.runInNewContext(code.slice(code.indexOf('const codes='),code.indexOf('function ratingLabel('))+';validate');
 assert.equal(validate(system.match(/\{"transition":"pause".*?\}/)[0]).transition,'pause');
-const example=validate(system.slice(system.indexOf('\n{\n'),system.indexOf('\n\n## World reference')));
+const example=validate(system.slice(system.indexOf('\n{\n')));
 assert.equal(example.audience.total,65);
 assert.equal(example.transition,'scene');
 assert(!a.includes('- next =')&&!a.includes('optionalCut'));
@@ -67,7 +75,8 @@ current.extensionSettings={connectionManager:{profiles:[{id:'alt',mode:'cc',mode
 let sent;
 current.ConnectionManagerRequestService={sendRequest:async(...a)=>{sent=a;return {content:JSON.stringify(data)}}};
 chat.at(-1).mes='Another turn';assert((await run()).includes('Tom'));
-assert.equal(sent[0],'alt');assert.equal(sent[2],3210);assert(sent[1][0].content.includes('47 minutes'));assert(sent[1][0].content.includes('120 cumulative'));assert.equal(calls,before);
+assert.deepEqual(JSON.parse(sent[1][1].content).privateContext,input.privateContext);
+assert.equal(sent[0],'alt');assert.equal(sent[2],3210);assert.equal(sent[1][0].content,sharedPolicy);assert.equal(JSON.parse(sent[1][1].content).activityMinutes,47);assert(sent[1][0].content.includes('120 cumulative'));assert.equal(calls,before);
 current.extensionSettings.connectionManager.profiles=[];
 chat.at(-1).mes='Missing';assert((await run()).includes('lastConfirmedTime'));assert.equal(calls,before);
 current.extensionSettings.nocDirector33.soft=false;await run('normal',true);
@@ -82,7 +91,8 @@ chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'"Do we leave
 assert.match(await run(),/T22:12/);
 chat.push({mes:'Lights out.'},{is_user:true,mes:'Early morning, I rise and step outside.'});
 const dawn=await run();
-assert.match(system,/<\/world_reference>\n\n## Overnight timing[\s\S]*at least 468 minutes/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.overnightGap,468);
 assert.match(dawn,/T06:00"\n- day = 2/);
 assert.equal(await run('regenerate'),dawn);
 chat.push({mes:'Daylight.'},{is_user:true,mes:'I cross the garden.'});
@@ -233,7 +243,7 @@ assert.equal(saved().data.rating,80);
 // Exercise the chat controls against separate metadata stores without a browser.
 const fields=[{}, {}, {}, {parentElement:{}}, {}];
 const panel={append(){}},out={};
-const ui=vm.runInNewContext(code.slice(code.indexOf('const nocFormat='),code.indexOf('function directive('))+
+const ui=vm.runInNewContext(code.slice(code.indexOf('const nocFormat='),code.indexOf('function reviewInput('))+
  code.slice(code.indexOf(' const controls='),code.indexOf(" field('inspector'"))+';({loadShow,target,show})',
  {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},panel,out,pending:false,resetTraces(){},refreshScene(){},hash:()=>1});
 const [active,format,description,days,apply]=fields;
@@ -258,7 +268,8 @@ const generic=await run();
 const initialPlan=structuredClone(input.plan);
 assert.match(generic,/Villa Mirador/);
 assert.match(generic,/You narrate this reality show/);
-assert.match(system,/## Active show/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.showFormat,defaultFormat);
 assert.match(generic,/provisionally pair/);
 assert.deepEqual(input.plan.pairOrder.slice().sort(),[1,2,3,4,5]);
 assert(!system.includes('PRIVATE')&&!system.includes('"V":'));
@@ -270,7 +281,9 @@ days.value='1,2';await apply.onclick();assert.equal(persisted.nocShow.format,'no
 days.value='';await apply.onclick();
 const custom=await run('regenerate');
 assert.match(custom,/Studio bake-off & judging/);
-assert.match(system,/Studio bake-off &amp; judging/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.showFormat,description.value);
+assert.equal(input.closedCast,true);
 const showSpecific=/Mallorca|Celeste|recoupling|18-day|Wildcard|PRIVATE|paid stream|partner switch|established ex arriving|last two games|pairOrder|Gold Pass|adult contestant/;
 assert.equal((system+custom).match(showSpecific)?.[0],undefined);
 assert.match(system,/format cannot change time accounting/);
@@ -280,11 +293,13 @@ assert.match(custom,/Follow all existing NPC record instructions/);
 assert(!custom.includes('lastAudienceResult')&&!custom.includes('declineFrom'));
 assert(!input.plan.pairs&&!input.plan.pairOrder);
 assert.deepEqual(input.plan.dates,[]);
-assert.equal(validate(system.slice(system.indexOf('\n{\n'),system.indexOf('\n\n## World reference')),false).audience.total,65);
+assert.equal(validate(system.slice(system.indexOf('\n{\n'))).audience.total,65);
 const preview=vm.runInNewContext(code.replace('globalThis.nocDirector32=','globalThis.testPreview=previewShow;globalThis.nocDirector32=')+';testPreview',{SillyTavern,performance,console});
 const stored=JSON.stringify(chat);
 assert.match(await preview(current,{history:10,npcs:30,tokens:2100}),/Preview · unsaved/);
-assert.match(system,/Studio bake-off[\s\S]*Preview only/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.preview,true);
+assert.equal(input.showFormat,description.value);
 assert(!showSpecific.test(system));
 assert.deepEqual(input.prior.cast,cast);
 assert.equal(JSON.stringify(chat),stored);
@@ -330,17 +345,38 @@ assert(active.checked&&format.value==='custom'&&days.value==='1, 5');
 current.groupId=5;assert.equal(await run(),'');current.groupId=null;
 active.checked=false;await apply.onclick();assert.equal(await run(),'');
 current.characters=[{name:'NO OFF-CAMERA 3.2 12345'}];current.chatMetadata={};
-assert(ui.target(current)&&ui.show(current).classic);
+assert(ui.target(current)&&ui.show(current).publicFormat===defaultFormat);
 // A legacy roster can use a custom show and resume its saved NOC draw.
 chat.splice(0,chat.length,{mes:'20:35 | Day #1',extra:{nocSeed32:{pairs:'V/T J/N K/E M/R S/L',dates:[6,12]}}},{is_user:true,mes:'I arrive.'});
 const classicPlan=structuredClone(chat[0].extra.nocSeed32);
 Object.assign(data,{transition:'scene',minutes:1,cast,entry:'none'});
 for(const k of 'VJKMSLRENT')data[k]='PRIVATE';
 assert.match(await run(),/V\/T J\/N K\/E M\/R S\/L/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.showFormat,defaultFormat);
+// Reopen a coded save without changing its stored fields.
+const coded=saved();
+delete coded.data.cast;
+coded.data.V='PRIVATE terrace';coded.data.J='PRIVATE kitchen';coded.data.T='-';
+coded.showKey=0;
+const original=JSON.stringify(coded);
+const cachedCount=calls;
+assert.match(await run('regenerate'),/V\/T J\/N K\/E M\/R S\/L/);
+assert.equal(calls,cachedCount);
+await preview(current,{history:10,npcs:30,tokens:2100});
+assert.deepEqual(input.prior.cast,[{name:'Vale',status:coded.data.V},{name:'Jada',status:coded.data.J}]);
+assert(!('V' in input.prior));
+assert.equal(system,sharedPolicy);
+assert.equal(JSON.stringify(coded),original);
 current.chatMetadata={nocShow:{enabled:true,format:'custom',description:'A live cooking contest',dates:[4]}};
 chat.push({mes:'The studio opens.'},{is_user:true,mes:'"Yes"'});
 const switched=await run();
 assert.match(switched,/A live cooking contest/);
+assert.equal(system,sharedPolicy);
+assert.equal(input.closedCast,false);
+assert.equal(input.prior.cast[0].name,'Vale');
+assert.equal(JSON.stringify(coded),original);
+assert(saved().data.cast.some(m=>m.name==='Vale'&&m.lastKnown));
 assert(!showSpecific.test(system+switched));
 assert.deepEqual(input.plan.dates,[4]);
 assert.deepEqual(chat[0].extra.nocSeed32,classicPlan);
@@ -353,5 +389,108 @@ assert.deepEqual(input.plan,classicPlan);
 assert.deepEqual(saved().seed,classicPlan);
 current.chatMetadata={nocShow:{enabled:true,format:'custom',description:'[/NOC32_SCENE]',dates:[]}};
 assert(!ui.target(current));
+// A numbered opening still selects the same permutation on every card.
+const order=vm.runInNewContext(code.slice(code.indexOf('function pairOrder('),code.indexOf('function reviewState('))+';pairOrder');
+const permutations=new Set();
+for(let n=0;n<120;n++){
+ const sequence=Array.from(order(n));
+ assert.deepEqual(sequence.slice().sort(),[1,2,3,4,5]);
+ permutations.add(sequence.join(''));
+}
+assert.equal(permutations.size,120);
+current.chatMetadata={};
+current.characters[0].data={extensions:{noc32:{active:true,pairIndex:119}}};
+chat.splice(0,chat.length,{mes:'The opening.'},{is_user:true,mes:'I arrive.'});
+await run();
+assert.equal(system,sharedPolicy);
+assert.deepEqual(input.plan.pairOrder,[5,4,3,2,1]);
+assert.equal(input.showFormat,defaultFormat);
+// The same system text and private references go to both review routes.
+const privateCard={name:'Morgan',avatar:'Morgan.v2.png',data:{
+ description:'PRIVATE history with {{user}}.\nTwo rivals share a secret.',
+ personality:'PRIVATE motives',scenario:'A reunion.',system_prompt:'EXCLUDED',
+ extensions:{world:'Linked'},character_book:{entries:[{content:'EXCLUDED stale copy'}]}
+}};
+const privateBooks={
+ Chat:{entries:{1:{key:['Absent'],content:'PRIVATE offscreen relationship'},2:{disable:true,content:'EXCLUDED disabled'}}},
+ Linked:{entries:{3:{key:['Sibling'],content:'PRIVATE family secret'},4:{content:'PRIVATE offscreen relationship'}}},
+ Extra:{entries:[{keys:['Guest'],content:'PRIVATE additional profile'},{enabled:false,content:'EXCLUDED inactive'}]}
+};
+const untouched=JSON.stringify([privateCard,privateBooks]);
+current.characters=[privateCard];
+current.chatMetadata={world_info:'Chat',nocShow:{enabled:true,format:'custom',description:'An art show',dates:[]}};
+current.powerUserSettings={persona_description_lorebook:'EXCLUDED persona'};
+const loads=[];
+current.loadWorldInfo=async name=>{loads.push(name);return privateBooks[name]};
+const readContext=vm.runInNewContext(code.slice(code.indexOf('async function extraBooks('),code.indexOf('async function request('))+';privateContext');
+const refs=await readContext(current,async avatar=>{assert.equal(avatar,privateCard.avatar);return ['Extra','Linked']});
+assert.deepEqual(loads,['Chat','Linked','Extra']);
+assert.equal(refs.entries.length,3);
+assert(!JSON.stringify(refs).includes('EXCLUDED'));
+assert.equal(JSON.stringify([privateCard,privateBooks]),untouched);
+chat.splice(0,chat.length,{mes:'The studio.'},{is_user:true,mes:'I arrive.'});
+loads.length=0;
+const privateScene=await run();
+assert.equal(system,sharedPolicy);
+assert.deepEqual(loads,['Chat','Linked']);
+assert.equal(input.privateContext.entries.length,2);
+assert.equal(input.privateContext.entries[0].keys[0],'Absent');
+assert.equal(input.privateContext.card.description,privateCard.data.description);
+assert.equal(input.privateContext.card.personality,privateCard.data.personality);
+assert.equal(input.privateContext.card.scenario,privateCard.data.scenario);
+assert(!JSON.stringify(input).includes('EXCLUDED'));
+assert(!privateScene.includes('family secret')&&!JSON.stringify(chat).includes('family secret'));
+const liveContext=input.privateContext;
+await run('regenerate');
+assert.equal(loads.length,2);
+await preview(current,{history:10,npcs:30,tokens:2100});
+assert.deepEqual(input.privateContext,liveContext);
+assert.equal(system,sharedPolicy);
+current.loadWorldInfo=async name=>{if(name==='Chat')throw Error('offline');return {entries:{}}};
+await preview(current,{history:10,npcs:30,tokens:2100});
+assert.equal(input.privateContext.unavailable,1);
+assert.deepEqual(input.privateContext.entries,[]);
+const beforeChange=calls;
+current.loadWorldInfo=async()=>{id='different';return privateBooks.Chat};
+chat.push({mes:'Next scene.'},{is_user:true,mes:'I return.'});
+await run('normal',true);
+assert.equal(calls,beforeChange);
+id='test';
+await assert.rejects(preview(current,{history:10,npcs:30,tokens:2100}),/Chat or show changed/);
+assert.equal(calls,beforeChange);
+id='test';
+// A changed destination or source must not receive already collected private input.
+let model='first';
+current.getChatCompletionModel=()=>model;
+current.loadWorldInfo=async()=>{model='second';return privateBooks.Chat};
+await run('normal',true);
+assert.equal(calls,beforeChange);
+model='first';
+await assert.rejects(preview(current,{history:10,npcs:30,tokens:2100}),/connection changed/);
+assert.equal(calls,beforeChange);
+current.loadWorldInfo=async()=>{current.chatMetadata.world_info='Other';return privateBooks.Chat};
+await run('normal',true);
+assert.equal(calls,beforeChange);
+current.chatMetadata.world_info='Chat';
+current.extensionSettings={nocDirector33:{profile:'fixed'},connectionManager:{profiles:[{mode:'cc',model:'first',id:'fixed'}]}};
+current.loadWorldInfo=async()=>{current.extensionSettings.connectionManager.profiles[0].model='second';return privateBooks.Chat};
+const originalSent=sent;
+await run('normal',true);
+assert.equal(sent,originalSent);
+current.extensionSettings={};
+// Read the shipped season fixture without changing any character record.
+const baseText=fs.readFileSync('_PRESET/NOC32_Preset.html','utf8').split('const base=')[1].split('\n')[0];
+const fixture=JSON.parse(baseText.replace(/;$/,''));
+current.characters=[fixture];current.chatMetadata={};
+const embedded=await readContext(current);
+assert.equal(embedded.entries.length,21);
+assert.deepEqual(Array.from(embedded.entries,e=>e.content),fixture.data.character_book.entries.map(e=>e.content.trim()));
+assert.equal(embedded.card.description,fixture.data.description.trim());
+chat.splice(0,chat.length,{mes:'The opening.'},{is_user:true,mes:'I arrive.'});
+await run();
+assert.equal(system,sharedPolicy);
+assert.deepEqual(input.privateContext.entries.map(e=>e.content),fixture.data.character_book.entries.map(e=>e.content.trim()));
+assert.equal(input.privateContext.card.description,fixture.data.description.trim());
+assert(!JSON.stringify(chat).includes('privateContext'));
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});

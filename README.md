@@ -11,16 +11,18 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.6.1** — Full reviews and previews now send private card and lorebook context to the configured Director connection. Check that connection before sending a message. The next full review reads the current sources. Cached turns keep their existing plans. No card or preset conversion is needed. See [World Info](#where-world-info-comes-from) for scope and cost.
+
 ## Choose a show for this chat
 
-Version 3.4.2 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.6.1 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
-2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On any other card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
+2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
 3. For **Custom**, describe the public premise, roles, setting, schedule and stakes in plain text (up to 8,000 characters, no markup, braces or Director tags). Both models receive this text. Keep private information out. For example, “Six chefs share a mountain lodge. A guest judge assigns a team breakfast each morning. The best team after five days wins.” Leave **Possible arrival days** blank for a closed cast, or enter days such as `2, 5, 9` in increasing order at least three days apart. These are opportunities. A production override remains possible for open casts.
 4. Select **Save chat settings**. After a successful review, check **Show Current State** for `cast` with individual names and statuses. For the cooking example you should see the established chefs without a required set of ten villa residents. The narrator establishes new people. The Director tracks their activity from chat evidence. A missing status carries forward as `lastKnown`. Larger casts may require more **Output tokens**.
 
-For **Custom**, the Director and narrator use the selected show rules for future play and keep established characters and events. A cooking competition can have judges and guests without assuming dating ceremonies or a paid stream. Audience weights stay fixed. After updating, check **Last Director instruction → Public show format** on a new in-game turn. **Turn Inspector → Director input** shows **Active show** after a full review. These sections also appear for NO OFF-CAMERA on other cards. The original NOC card with the default format keeps its original prompts.
+For **Custom**, the Director and narrator use the selected show rules for future play and keep established characters and events. A cooking competition can have judges and guests without assuming dating ceremonies or a paid stream. Audience weights stay fixed. After updating, check **Last Director instruction → Public show format** on a new in-game turn. In **Turn Inspector → Director input**, the system text stays the same across cards and shows. The JSON below it contains `showFormat` with the selected premise. Existing coded NOC statuses become named entries for the next full review. Previously saved messages remain unchanged.
 
 The choice stays with this chat. Changing the format keeps past events, clock and ratings. Returning to NO OFF-CAMERA reuses its original pairing draw and planned arrival days. If 3.4.0 overwrote the opening draw, Director recovers it from an earlier NO OFF-CAMERA turn when available. Without a surviving copy it draws again. The next new player turn gets a full review. Start a fresh chat for an unrelated show. An existing card or preset can still influence the narrator. Use a compatible premise. The clock defaults to Day 1 at 20:35 on July 12, 2025 unless the opening supplies a time followed by `Day #N`. All formats share the timing, ratings and scene protection rules below.
 
@@ -30,7 +32,7 @@ The Director tracks time, nearby characters, offscreen activity and production d
 
 The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
-Outside **Current chat**, settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings.
+Outside **Current chat**, settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings. If the selected model, Director profile or primary character or chat book changes while lore is loading, Director cancels the pending review before sending. Retry the turn or preview with the intended settings.
 
 - Under **Extensions → Reality TV Director → Simulation**, choose **Automatic** or **Every turn**. In Automatic mode, **Short turns to skip** allows 0–8 consecutive eligible short replies, with a default of 2. Each skipped review advances the planned clock by one minute. Set it to 0 to disable the shortcut. **Every turn** reviews each new eligible player message regardless of that setting. Swipes reuse the cached plan.
 - The default limits are 2,100 output tokens and ten recent messages. Increasing either can raise costs. Each history entry includes up to the last 2,600 characters of processed text.
@@ -85,7 +87,21 @@ For example, a falling rating during a developing intimate scene can leave an in
 
 ## Data and limitations
 
-The Director model receives simulation state and limited chat history. Generic reviews use the public show format and message labels. Original NO OFF-CAMERA reviews retain the card premise and cast overview. Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
+Every Director review receives the selected public format, simulation state, message labels and limited chat history. The default comes from the extension. Custom text comes from the current chat.
+
+### Where World Info comes from
+
+Director sends a separate `privateContext` object with the same system prompt for every card. It reads the current card's name, description, personality and scenario when available. It also reads the chat's linked book, the primary character book and additional books linked to this character. If no primary book is linked, it uses the embedded character book when present. A linked primary book takes precedence over an embedded copy, even when loading fails. Global and persona selections alone never add books.
+
+Director reads enabled, nonempty entries including their primary keywords, even when the people involved have not appeared recently. It skips disabled entries, combines duplicate content and does not run the narrator's keyword or probability checks. For example, an absent participant's relationship can inform an offscreen decision without a public reveal. The model must distinguish a known relationship from evidence that someone witnessed it.
+
+**Costs and privacy** — All selected entries go to the Director model on every full review and preview. Large books can increase input costs or exceed the provider's context window. No automatic profile truncation is applied. Unavailable books are skipped. With **Turn Inspector** enabled, check **Director input → privateContext** for private text and the number of unavailable sources. **Run Simulation · Preview** also lists the entry and unavailable-source counts. Preview sends a model request. The connection test sends no card or story data.
+
+The extension does not append the private reference object to the narrator prompt or save it in chat metadata. The model may use facts from it in review results. Inspectors can contain secrets. [SillyTavern World Info](https://docs.sillytavern.app/usage/core-concepts/worldinfo/) separately supplies activated entries to the narrator. Director leaves those settings and books unchanged.
+
+### Stored data
+
+Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
 
 Director saves the review before narration finishes. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
 
