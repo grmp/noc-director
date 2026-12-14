@@ -492,5 +492,18 @@ assert.equal(system,sharedPolicy);
 assert.deepEqual(input.privateContext.entries.map(e=>e.content),fixture.data.character_book.entries.map(e=>e.content.trim()));
 assert.equal(input.privateContext.card.description,fixture.data.description.trim());
 assert(!JSON.stringify(chat).includes('privateContext'));
+// An old contestants-only review must allow a host to join the private continuity list.
+assert.match(system,/including hosts and judges/);
+assert.match(system,/Entry order alone is not chronology/);
+const host={name:'Morgan (host)',status:'Offscreen, activity unknown'};
+data.cast=[...cast,host];
+chat.push({mes:'The studio is quiet.'},{is_user:true,mes:'I wait.'});
+const hostScene=await run();
+assert(!hostScene.includes(host.name));
+assert.deepEqual(saved().data.cast.find(m=>m.name===host.name),host);
+data.cast=cast;
+chat.push({mes:'The clock ticks.'},{is_user:true,mes:'I look around.'});
+await run();
+assert.deepEqual(saved().data.cast.find(m=>m.name===host.name),{...host,lastKnown:true});
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});
