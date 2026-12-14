@@ -361,6 +361,7 @@
 #noc33-scene .noc-scene-info {font-size:.92em}
 #noc33-scene #noc-audience>div {color:var(--soft);font-size:.92em}
 #noc33-scene #noc-decisions>div {max-height:34vh;white-space:normal}
+#noc33-scene #noc-decisions .noc-usage {white-space:pre-wrap;color:var(--mint);line-height:1.55;padding:4px 8px 8px;overflow-wrap:anywhere}
 #noc33-scene #noc-decisions details+details {border-top:1px solid var(--line)}
 #noc33-scene #noc-decisions details>summary {color:var(--soft);font-size:.92em;white-space:normal}
 #noc33-scene #noc-decisions details[open]>summary {color:var(--mint)}

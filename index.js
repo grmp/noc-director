@@ -127,7 +127,7 @@ function decisionConnection(endpoint,key,model){
  if(url.username||url.password||url.search||url.hash||!key.trim()||!model.trim())return null;
  return {endpoint:url.href,key:key.trim(),model:model.trim()};
 }
-async function decisionRequest(connection,state,questions){
+async function decisionRequest(connection,state,questions,scores){
  const {endpoint,key,model}=connection;
  const response=await fetch(endpoint,{
   method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),
@@ -141,6 +141,7 @@ async function decisionRequest(connection,state,questions){
  for(const name of Object.keys(questions)){
   const a=answers?.[name];
   if(a?.type!=='noul'||!Number.isFinite(a.noul)||a.noul<0||a.noul>1)return 'Invalid response';
+  if(scores)scores[name]=a.noul;
   result.push(name+' '+Math.round(a.noul*100)+'%');
  }
  return result.join(' · ');
@@ -156,11 +157,14 @@ function decisionManager(panel,get){
  <small>Saving stores the key in plain text in your SillyTavern account settings and potentially backups. Leave unsaved for this tab only.</small>
  <button type="button" class="menu_button">Save connection to account</button>
  <button type="button" class="menu_button">Clear key</button>
- <small>With Turn Inspector enabled, send up to four recent messages including private dialogue and OOC to this API on fresh turns. Results never affect play.</small>
- <label class="checkbox_label"><input type="checkbox">Observe this chat</label>
+ <small>With Turn Inspector on, share up to four recent messages including private dialogue and OOC. Active mode can skip reviews and saves scores and usage in this chat. Every turn still forces review.</small>
+ <label>Decision mode<select class="text_pole"><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
+ <label class="checkbox_label"><input type="checkbox">Enable Decision API in this chat</label>
  <div role="status"></div>`;
  panel.append(box);
  const [endpoint,model,key,enabled]=box.querySelectorAll('input');
+ const mode=box.querySelector('select');
+ mode.onchange=stop;
  const [test,saveConnection,clear]=box.querySelectorAll('button'),status=box.querySelector('[role=status]');
  // Keep the connection separate from simulation configuration and review payloads.
  const saved=()=>get().extensionSettings?.nocDecision;
@@ -197,7 +201,7 @@ function decisionManager(panel,get){
   const connection=read();
   if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
   persist(connection);
-  status.textContent='Account save requested.'+(enabled.checked?' Observing this chat.':'');
+  status.textContent='Account save requested.'+(enabled.checked?' Decision API enabled.':'');
  };
  clear.onclick=()=>{
   stop();key.value='';reuse=false;
@@ -211,8 +215,8 @@ function decisionManager(panel,get){
   if(!connection||!config(c).enabled||!config(c).inspector||!target(c)||!c.getCurrentChatId()){
    stop();status.textContent='Check endpoint, model, key, active chat and Turn Inspector.';return;
   }
-  observer={connection,chat:c.getCurrentChatId(),character:c.characterId,stop};
-  status.textContent='Observing this chat.';
+  observer={connection,active:mode.value==='active',chat:c.getCurrentChatId(),character:c.characterId,stop};
+  status.textContent=observer.active?'Active review filter enabled.':'Observing this chat.';
  };
  test.onclick=async()=>{
   const connection=read(),start=revision;
@@ -225,14 +229,58 @@ function decisionManager(panel,get){
   test.disabled=false;
  };
 }
+// Ask only about the latest exchange. Older story beats are context, not new changes.
+const filterQuestions={
+ routine:'Is the last player message just ordinary in-scene dialogue, listening, a gesture or a minor reaction that fits in one minute with the same people and place? Answer no for OOC, a time jump, a consequential choice, a commitment or scene change.',
+ critical:'In the latest story reply or final player message ONLY, is there a new arrival or exit, location change, major revelation or resolution, production action, binding commitment, OOC instruction or time jump? Ongoing reactions to already known events do not count.',
+ boundary:'Does the latest exchange end the current scene or move to another activity, leaving a genuine opening for a production intervention or cutaway? A pause within an ongoing conversation is not a scene ending.'
+};
+function decisionState(rows){
+ return JSON.stringify(rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',
+  text:withoutReport(r.mes).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim().slice(-1600)})));
+}
+function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows){
+ if(manual)return 'Manual rating requested';
+ if(o.interval!=='auto')return 'Every turn selected';
+ if(!prior||!Array.isArray(prior.data.cast)||prior.showKey!==format.key)return 'Initial or changed show or cast';
+ if(retrying||!adjacent)return 'Review recovery or missing turn';
+ if(prior.invalidReport||prior.reported!=null&&prior.clock!==plan.clock)return 'Timing correction or invalid report';
+ if(gap||time(base+1).day!==time(base).day)return 'Overnight or show day change';
+ if(base+1-(prior.checkedAt??base)>=120)return 'Rating check due';
+ if(base+1-prior.review>=o.npcs)return 'Offscreen activity check due';
+ if(!prior.data.protect&&base+1-cutSince>=90)return 'Cutaway review due';
+ if(prior.admit||prior.event||prior.declineFrom!=null)return 'Arrival, intervention or pending decline';
+ if(prior.data.transition!=='scene'||prior.data.naturalBreak)return 'Transition or scene boundary';
+ if(!(prior.skips<o.skip)||2*(prior.skips+1)+1>o.history)return 'Reuse or history limit';
+ if(/<!--\s*(?:new|update) character start/i.test(rows.at(-2)?.mes||''))return 'Narrator cast update';
+ if(!String(rows.at(-1)?.mes??'').trim()||String(rows.at(-1).mes).length>1600)return 'Missing or incomplete player input';
+ return '';
+}
+async function filterDecision(session,rows,baseline,required){
+ const scores={};
+ let answer;
+ try{answer=await decisionRequest(session.connection,decisionState(rows),filterQuestions,scores)}
+ catch{answer='Unavailable (network, timeout or response format)'}
+ const valid=Object.keys(filterQuestions).every(k=>Number.isFinite(scores[k]));
+ let skip=false,reason=required;
+ if(!valid){
+  skip=baseline;
+  reason='API fallback to 3.12 · '+(skip?'eligible short dialogue':'review required');
+ }else if(!required){
+  if(scores.critical>=0.7)reason='Consequential exchange';
+  else if(scores.boundary>=0.7)reason='Scene boundary';
+  else if(scores.routine>=0.7&&scores.critical<=0.3&&scores.boundary<=0.3){
+   skip=true;reason='Routine continuation with no material change or break';
+  }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain or conflicting assessment';
+ }
+ return {answer,reason,skip,baseline:!baseline,calls:0,input:0,output:0};
+}
 async function observeDecision(c,trace,rows){
  const session=observer;
  if(!session||!trace||session.chat!==trace.key||session.character!==c.characterId)return;
  trace.decision='Pending';
  try{
-  const state=rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',
-   text:withoutReport(r.mes).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim().slice(-1600)}));
-  trace.decision=await decisionRequest(session.connection,JSON.stringify(state),decisionQuestions);
+  trace.decision=await decisionRequest(session.connection,decisionState(rows),decisionQuestions);
  }catch{trace.decision='Unavailable (network, timeout or response format)'}
  if(traces.includes(trace))updateBar();
 }
@@ -286,7 +334,8 @@ function renderInspector(bar){
    ['Audience',t.audience],['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
    ['Pre-send prompt',t.prompt],['Narrator reply',t.reply]
   ];
-  if(t.decision)result.push(["Decision observer",t.decision]);
+  if(t.decision)result.push([t.route?'Active filter':'Decision observer',t.decision]);
+  if(t.route)result.push(['Routing',t.route.reason]);
   summary.textContent=result.map(([k,v])=>k+' · '+(v||'Unverified')).join('\n');
   if(t.before&&t.after)summary.textContent+='\n\n'+['Time','Location','Nearby','Rating'].map((k,i)=>k+' · '+(t.before[i]??'—')+' → '+(t.after[i]??'—')).join('\n');
  }
@@ -360,6 +409,31 @@ function sceneState(c){
 }
 // Reconstruct authorized cues from the saved plan. Only the selected report
 // can confirm a cutaway or correct elapsed time and the resulting rating.
+function routesFor(user,hash){
+ const record=user.extra?.nocRoutes;
+ return record?.hash===hash&&Array.isArray(record.runs)?record.runs.filter(r=>r&&typeof r.skip==='boolean'&&
+  typeof r.baseline==='boolean'&&[0,1].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
+}
+function routeUsage(runs){
+ let calls=0,baseline=0,avoided=0,added=0,tokens=0,expected=0;
+ for(const r of runs){
+  calls+=r.calls;
+  tokens+=r.calls*(r.input+r.output);
+  if(r.baseline&&(r.skip&&!r.error||r.calls)){
+   baseline++;
+   expected+=r.input+r.output;
+   if(r.skip)avoided++;
+  }else if(!r.baseline&&r.calls)added++;
+ }
+ const percent=(base,actual)=>base?' ('+Math.round(1000*(base-actual)/base)/10+'%)':'';
+ return 'Director calls · '+calls+' vs '+baseline+' in 3.12 · '+avoided+' avoided · '+added+' added'+
+  ' · net '+(baseline-calls)+percent(baseline,calls)+'\nEstimated Director tokens · '+tokens+' vs '+expected+
+  ' · saved '+(expected-tokens)+percent(expected,tokens);
+}
+function chatUsage({rows,fp}){
+ const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
+ return runs.length?'Active filter · '+runs.length+' decisions in this chat\n'+routeUsage(runs):'';
+}
 function decisionEntries({rows,fp,turn}){
  const entries=[];
  for(let i=rows.length-1;i>=0&&entries.length<10;i--){
@@ -372,7 +446,8 @@ function decisionEntries({rows,fp,turn}){
   const trace=traces.find(t=>t.user===user&&t.hash===fp[i]&&t.decision);
   const live=reviewStatus.get(user);
   const status=live?.hash===fp[i]?live.label:null;
-  if(!plan&&!mode&&!status&&!trace)continue;
+  const runs=routesFor(user,fp[i]);
+  if(!plan&&!mode&&!status&&!trace&&!runs.length)continue;
   const lines=[];
   let label=status||mode||'No saved plan';
   if(plan?.data){
@@ -381,7 +456,7 @@ function decisionEntries({rows,fp,turn}){
    label=(start?'Day '+start.day+' · '+start.stamp.slice(11)+' · ':'')+
     (plan.fast?'Short turn':'Review · '+(a.transition||'scene'));
    if(mode==='Cached')lines.push('Reused the saved plan. No fresh review.');
-   if(plan.fast)lines.push('Eligible short dialogue. Kept the previous scene without new production cues.');
+   if(plan.fast)lines.push(runs.length?'Kept the previous scene without new production cues.':'Eligible short dialogue. Kept the previous scene without new production cues.');
    const minutes=(start?plan.clock-plan.start:a.minutes)??'—';
    lines.push('Time · '+minutes+' min planned · '+(actual.reported!=null?actual.reported+' min reported':
     actual.invalidReport?'invalid report, plan retained':'no timing report'));
@@ -409,7 +484,14 @@ function decisionEntries({rows,fp,turn}){
    if(report.cutaway)lines.push('Selected reply · cutaway confirmed');
   }else if(mode==='OOC · paused')lines.push('Out of character. No game time advanced.');
   else if(mode?.includes('Fallback'))lines.push('Review failed. Kept the last confirmed time without a new plan.');
-  if(trace)lines.push('Observer only · '+trace.decision);
+  if(runs.length){
+   for(const r of runs){
+    lines.push('Active filter · '+r.answer);
+    lines.push((r.skip?'Reuse':r.calls?'Full review':'No dispatch')+' · '+r.reason);
+    if(r.error)lines.push(r.error);
+   }
+   lines.push(routeUsage(runs));
+  }else if(trace)lines.push('Observer only · '+trace.decision);
   entries.push({title:title+' · '+label,body:lines.join('\n')});
  }
  return entries;
@@ -417,16 +499,22 @@ function decisionEntries({rows,fp,turn}){
 function renderDecisionLog(pane,scene){
  if(!pane.open)return;
  const body=pane.lastElementChild,entries=decisionEntries(scene);
- const signature=JSON.stringify(entries);
+ const usage=chatUsage(scene);
+ const signature=JSON.stringify([usage,entries]);
  if(pane.logSignature===signature)return;
  pane.logSignature=signature;
  const items=entries.map(({title,body:text},i)=>{
   const item=document.createElement('details'),head=document.createElement('summary'),content=document.createElement('div');
   head.textContent=title;content.textContent=text;
-  item.open=body.children[i]?.firstElementChild?.textContent===title?body.children[i].open:i===0;
+  const previous=body.children[i+(body.firstElementChild?.className==='noc-usage'?1:0)];
+  item.open=previous?.firstElementChild?.textContent===title?previous.open:i===0;
   item.append(head,content);
   return item;
  });
+ if(usage){
+  const summary=document.createElement('div');
+  summary.className='noc-usage';summary.textContent=usage;items.unshift(summary);
+ }
  body.replaceChildren(...(items.length?items:['No matching Director decisions yet.']));
 }
 function snapshot(c){
@@ -1337,6 +1425,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
  if(!o.profile&&ctx.mainApi!=='openai'){if(trace){trace.error='Chat Completion required';updateBar()}report('Chat Completion required');abort(true);return}
  pending=true;
  const mark=label=>{reviewStatus.set(u,{hash:fp[idx],label});updateBar()};
+ let route;
  const base=prior?.clock??opening(rows[0]?.mes);
  const cutSince=prior?.cutSince??base;
  if(trace)trace.before=stats(prior,base);
@@ -1346,27 +1435,54 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   
   const gap=morningGap(base,s,prior?.reported==null?prior:null);
   const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
-  const light=(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
-  let state;
-  if(observer&&trace)void observeDecision(ctx,trace,rows);
-  if(light){
-   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
-  }else{
-   const previous=reviewState(prior?.data,prior?.showKey===format.key);
+  const legacyLight=(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
+  let light=!!legacyLight,state,prompt,previous;
+  const session=observer;
+  const active=session?.active&&trace&&session.chat===key&&session.character===start;
+  if(active){
+   const scope=reviewScope(ctx);
+   const required=requiredReview(prior,rows[at]?.extra?.[memo],base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows);
+   mark('Checking continuity…');
+   route=await filterDecision(session,rows,light,required);
+   const current=SillyTavern.getContext();
+   if(!fresh()||session!==observer||scope!==reviewScope(current)||!config(current).enabled||
+      manual!==ratingRequests.has(requestKey)||JSON.stringify(config(current))!==JSON.stringify(o)){
+    trace.error='Turn or settings changed. Retry.';mark(trace.error);abort(true);return;
+   }
+   trace.decision=route.answer;trace.route=route;
+   light=route.skip;
+
+  }else if(session&&trace&&!session.active)void observeDecision(ctx,trace,rows);
+  // Size the same local input even for an avoided request. Never send it to Jev.
+  if(!light||route?.baseline){
+   previous=reviewState(prior?.data,prior?.showKey===format.key);
    const payload={...reviewInput(format,o,false,gap),cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
-   mark('Reviewing…');
+   if(!light)mark('Reviewing…');
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    const scope=reviewScope(ctx);
    payload.privateContext=await privateContext(ctx);
    if(!fresh()||!config(SillyTavern.getContext()).enabled){abort(true);return}
-   if(scope!==reviewScope(SillyTavern.getContext())){
+   if(scope!==reviewScope(SillyTavern.getContext())||active&&(observer!==session||manual!==ratingRequests.has(requestKey))){
     const message='Lorebook or connection changed. Retry the turn.';
     if(trace)trace.error=message;
     mark(message);globalThis.toastr?.warning(message);abort(true);return;
    }
-   const prompt=encode(payload);
+   prompt=encode(payload);
+   if(route)route.input=Math.ceil((policy.length+prompt.length)/4);
+  }
+  if(route){
+   u.extra??={};
+   u.extra.nocRoutes={hash:fp[idx],runs:[...routesFor(u,fp[idx]),route]};
+  }
+  if(light){
+   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
+   delete state.reported;
+  }else{
    if(trace)trace.input=policy+'\n\n'+prompt;
-   const raw=await review(ctx,o,policy,prompt,false,trace);
+   let raw;
+   try{raw=await review(ctx,o,policy,prompt,false,trace)}
+   finally{if(route&&trace.started!=null)route.calls=1}
+   if(route)route.output=Math.ceil((raw?.length||0)/4);
    if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
    if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
    const data=validate(raw,previous?.cast,base,previous?.nextEvent);
@@ -1401,6 +1517,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   if(state.assessment==='Manual')ratingRequests.delete(requestKey);
   inject(chat,state,u,fp[idx],light?'Short turn · +1 min':'Reviewed · +'+state.data.minutes+' min',trace);if(o.alerts==="all")notice(key);
  }catch(err){
+  if(route)route.error='Director review failed · '+(o.soft?'fallback':'strict mode');
   if(trace){
    if(trace.elapsed!=null&&!trace.validation)trace.validation='Failed';
    trace.error=err.publicMessage||(trace.validation==='Failed'?(err.name==='SyntaxError'?'Invalid JSON':err.message):'Request interrupted or failed');

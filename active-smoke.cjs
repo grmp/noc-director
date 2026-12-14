@@ -1,0 +1,83 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const source=fs.readFileSync(__dirname+'/index.js','utf8');
+const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
+const settings={inspector:true};
+let calls=0,questions=0,answer,failed=false;
+const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
+const ctx={chat,characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
+ getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
+  calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(data);
+ }};
+const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,SillyTavern:{getContext:()=>ctx},console,
+ fetch:async(url,opt)=>{
+  questions++;assert(!opt.body.includes('PRIVATE'));
+  if(answer==='offline')throw Error('offline');
+  if(answer==='limit')return {ok:false,status:429};
+  return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(answer).map(([k,noul])=>[k,{type:'noul',noul}]))})};
+ }};
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
+const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
+env.document={createElement:()=>box};
+env.decisionManager({append(){}},()=>ctx);delete env.document;
+const routine={routine:.94,critical:.04,boundary:.1};
+const state=()=>chat.at(-1).extra.nocDirector32;
+const last=()=>chat.at(-1).extra.nocRoutes.runs.at(-1);
+const usage=()=>env.chatUsage(env.sceneState(ctx));
+async function run(type='normal'){
+ const copy=structuredClone(chat);let aborted=false;
+ await env.nocDirector32(copy,10000,()=>aborted=true,type);assert(!aborted);
+ const prompt=copy.find(r=>r.mes.startsWith('[NOC32_SCENE]')).mes;
+ assert(!/nocRoutes|routine|PRIVATE|Active filter/.test(prompt));
+}
+async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'){
+ answer=a;chat.push({mes:reply},{is_user:true,mes});
+ const before=calls,q=questions;
+ await run();assert.equal(questions,q+1);assert.equal(calls-before,last().calls);
+ assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Active filter/);
+}
+(async()=>{
+ await run();
+ const before=structuredClone(chat);
+ enabled.checked=true;enabled.onchange();
+ const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
+ await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
+ assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
+ const old=usage(),q=questions;await run('regenerate');assert.equal(usage(),old);assert.equal(questions,q);
+ await next();assert(state().fast);
+ await next();assert(!state().fast);assert.match(last().reason,/limit/);
+ assert.match(usage(),/1 vs 3.*2 avoided/);
+ assert.equal(calls,2);
+ console.log(usage());
+ const guards=[
+  ['manual',()=>env.ratingRequests.add(env.ratingKey(ctx)),/Manual/],
+  ['quota',p=>p.checkedAt=p.clock-119,/Rating/],
+  ['cast',p=>p.review=p.clock-29,/Offscreen/],
+  ['cutaway',p=>p.cutSince=p.clock-89,/Cutaway/],
+  ['admission',p=>p.admit=true,/Arrival/],
+  ['decline',p=>p.declineFrom=74,/decline/],
+  ['transition',p=>p.data.transition='skip',/Transition/],
+  ['boundary',p=>p.data.naturalBreak=true,/boundary/],
+  ['format',p=>p.showKey++,/changed/],
+  ['every',()=>settings.interval='always',/Every/],
+  ['history',()=>settings.history=2,/history/],
+ ];
+ for(const [name,change,reason] of guards){
+  reset();change(state());await next();assert.equal(last().calls,1,name);assert.match(last().reason,reason);
+  delete settings.interval;delete settings.history;
+ }
+ for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
+  reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);
+ }
+ for(const a of [{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
+  reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
+ }
+ for(const a of ['offline','limit',{}, {...routine,critical:2}]){
+  reset();await next(a,'Yes','We talk.');assert(state().fast);assert.match(last().reason,/fallback/);
+  assert.match(usage(),/0 avoided/);
+  reset();await next(a);assert(!state().fast);assert.match(last().reason,/fallback/);
+ }
+ reset();failed=true;await next({...routine,critical:1});assert(last().error);assert.equal(last().calls,1);
+ failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
+ chat[1].mes='changed';assert.equal(usage(),'');
+ console.log('PASS. Active routing, continuity, uncertainty, API failure, cache and accounting (mocked).');
+})().catch(err=>{console.error(err);process.exitCode=1});
