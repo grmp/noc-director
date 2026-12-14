@@ -17,7 +17,8 @@ const code=fs.readFileSync('index.js','utf8');
 }
 const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
 assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
-let data={minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
+const scores=n=>({live:Array(8).fill(n),show:Array(8).fill(n),social:Array(8).fill(n)});
+let data={audience:scores(65),minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 for(let k of 'VJKMSLRENT')data[k]='PRIVATE';
 let input;
 let calls=0,id='test',chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'Six hours pass.'}];
@@ -127,7 +128,7 @@ assert.match(chat.at(-1).mes,/NOC32_REPORT/);
 // Keep public stakes and viewer-only cuts distinct without scripting a reaction.
 chat.push({is_user:true,mes:'I wait.'});
 data.transition='scene';data.minutes=1;
-data.visible='The public vote closes at noon.';data.cut='Two residents swap seats outside.';
+data.naturalBreak=true;data.visible='The public vote closes at noon.';data.cut='Two residents swap seats outside.';
 const publicScene=await run();
 assert(publicScene.includes(data.visible)&&publicScene.includes('"optionalCut":"'+data.cut+'"'));
 assert(!publicScene.includes(data.beat));
@@ -136,5 +137,61 @@ data.visible='-';data.cut='-';
 const quiet=await run();
 assert(!quiet.includes('"visible"')&&!quiet.includes('"next"')&&!quiet.includes('"optionalCut"'));
 assert(quiet.includes('NOC32_REPORT')&&quiet.includes('You own the storytelling.'));
+// Ratings alone cannot break an active scene. A recovered drop expires.
+const offer='A surprise invitation appears.';
+async function checkScene(rating,naturalBreak,entry='none'){
+ data.majorResolution=true;
+ data.audience=scores(rating);
+ chat.push({mes:'The conversation continues.'},{is_user:true,mes:'I listen.'});
+ Object.assign(data,{rating,naturalBreak,entry,intervention:offer,producer:'A sufficiently detailed private explanation.',cut:'Elsewhere by the pool.'});
+ return run();
+}
+assert(!(await checkScene(65,true)).includes(offer));
+assert(!(await checkScene(65,true)).includes(offer));
+const held=await checkScene(55,false,'override');
+assert(!held.includes(offer)&&!held.includes('Stage one')&&!held.includes('optionalCut'));
+assert(!(await checkScene(60,true)).includes(offer));
+assert(!(await checkScene(56,false)).includes(offer));
+const event=await checkScene(56,true);
+assert(event.includes(offer)&&!event.includes('optionalCut'));
+assert.equal(input.declineFrom,60);
+assert.equal(await run('regenerate'),event);
+assert(!(await checkScene(54,true)).includes(offer));
+assert(!(await checkScene(61,true)).includes(offer));
+assert((await checkScene(57,true)).includes(offer));
+// The previous rating is held between checks, regardless of an invented total.
+const saved=()=>chat.at(-1).extra.nocDirector32;
+async function assess(audience,minutes,majorResolution=false,protect=false){
+ chat.push({mes:'The conversation continues.'},{is_user:true,mes:'I wait.'});
+ Object.assign(data,{audience,minutes,majorResolution,protect,naturalBreak:true,rating:1,entry:'none'});
+ const msg=await run();
+ assert(!msg.includes('audience')&&!msg.includes('majorResolution'));
+ return msg;
+}
+const oldCheck=saved().checkedAt;
+await assess(scores(90),119);
+assert.equal(saved().data.rating,57);
+assert.equal(saved().checkedAt,oldCheck);
+await assess(scores(90),1);
+assert.equal(saved().data.rating,90);
+assert.equal(saved().checkedAt,oldCheck+120);
+for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
+ const a=scores(0);
+ for(const values of Object.values(a))values[i]=100;
+ const msg=await assess(a,1,true,true);
+ assert.equal(saved().data.rating,weight);
+ assert(!msg.includes(offer)&&!msg.includes('optionalCut')&&msg.includes('uninterrupted'));
+ if(i===0)assert.deepEqual(saved().breakdown.channels,{live:30,show:16,social:29});
+}
+const bad=scores(50);bad.live[0]=101;
+chat.push({mes:'A quiet moment.'},{is_user:true,mes:'"Yes"'});
+const protectedCalls=calls;
+assert((await run()).includes('uninterrupted'));
+assert.equal(calls,protectedCalls);
+assert(!(await assess(bad,120)).includes(offer));
+assert.equal(saved().data.rating,5);
+assert.match(saved().assessment,/Invalid scores/);
+await assess(scores(100),1);
+assert.equal(saved().data.rating,100);
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -29,6 +29,23 @@ For time jumps or deviations the narrator should add one HTML comment before any
 
 Only ordinary player messages that reach the generation interceptor are reviewed. Slash commands consumed by SillyTavern may bypass it. Comments are part of the stored reply and may appear in exports or edit mode. Filters that remove comments before saving prevent reconciliation. Existing replies without reports retain their original timing.
 
+## Audience and scene pacing
+
+The simulated rating starts at 65. At the configured game-time interval or a newly resolved major event, the extension averages three equally weighted channel scores and rounds once. The Director estimates each factor from material available to that audience. Its estimates include buildup, repetition, fatigue and the impact of contrived drama. The table gives percentages in the same order as the score arrays in **Show Current State**.
+
+| Factor | Live | Evening show | Social | Overall |
+|---|---:|---:|---:|---:|
+| Sex appeal and chemistry | 30 | 16 | 29 | 25 |
+| Emotional attachment | 16 | 21 | 8 | 15 |
+| Suspense | 19 | 14 | 12 | 15 |
+| Rivalry | 10 | 17 | 18 | 15 |
+| Romance | 7 | 18 | 5 | 10 |
+| Novelty | 6 | 6 | 18 | 10 |
+| Authenticity | 7 | 5 | 3 | 5 |
+| Humor | 5 | 3 | 7 | 5 |
+
+The Turn Inspector shows channel scores after the first valid assessment. Invalid scores preserve the previous rating. A decline can prompt one discretionary intervention at a natural break. A rise clears the pending intervention. Protected scenes suppress production cues, arrivals and cutaways. Scheduled commitments and independent character choices continue. Scene classification and the underlying estimates depend on the model.
+
 ## Data and limitations
 
 The selected model receives the premise and cast overview from the card, simulation state and a limited excerpt of chat history. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
