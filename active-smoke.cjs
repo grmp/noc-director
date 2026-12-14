@@ -12,6 +12,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
   const exchange=JSON.parse(JSON.parse(opt.body).state);
+  assert(JSON.parse(opt.body).questions.movement.criteria.false.includes('Background'));
   assert.equal(exchange.currentPlayerAction,chat.at(-1).mes);
   assert.equal(exchange.earlierContext.length,2);
   assert(chat.some(r=>r.is_user&&r.mes===exchange.earlierContext.at(-1).text));
