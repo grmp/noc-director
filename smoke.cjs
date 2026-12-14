@@ -524,7 +524,7 @@ chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I arrive.'})
 Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(80),
  nextEvent:{stamp:'2025-07-12T14:00',approximate:true}});
 await run();
-const recalc=select('button'),meter=select('progress'),countdown=select('.noc-countdown');
+const recalc=select('.noc-recalc'),meter=select('progress'),countdown=select('.noc-countdown');
 assert.equal(countdown.textContent,'≈ 1 h 50 min');
 assert.equal(select('.noc-clock').textContent,'12:10');
 assert.equal(select('.noc-day').textContent,'Day 1');
@@ -533,9 +533,12 @@ assert.equal(select('.noc-people').textContent,'Nearby · '+data.here);
 assert.match(select('.noc-scene-info').textContent,/Day 1 · ≈ 14:00/);
 assert.match(select('.noc-scene-info').textContent,/110 min remaining/);
 assert.equal(meter.value,10);assert.equal(meter.max,120);
-recalc.onclick();assert.match(recalc.textContent,/queued/);
+assert.equal(recalc.textContent,'Recalculate rating next turn');
+recalc.onclick();assert.equal(recalc.textContent,'Rating queued · Cancel');
+assert.equal(recalc.dataset.queued,'true');
 await run('regenerate');assert.match(recalc.textContent,/queued/);
-recalc.onclick();assert.match(recalc.textContent,/Recalculate/);
+recalc.onclick();assert.equal(recalc.textContent,'Recalculate rating next turn');
+assert.equal(recalc.dataset.queued,'false');
 recalc.onclick();
 chat.push({mes:'Quiet.'},{is_user:true,mes:'"Yes"'});
 data.nextEvent.approximate=false;

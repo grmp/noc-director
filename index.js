@@ -283,7 +283,8 @@ function refreshScene(){
     <div><details class="noc-cast" name="noc-scene-panel">
      <summary><strong class="noc-location"></strong><span class="noc-people"></span></summary>
     </details></div>
-    <div><small>Rating</small><strong class="noc-score"></strong> <span class="noc-trend"></span></div>
+    <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-trend"></span></div>
+     <button type="button" class="noc-recalc"></button></div>
     <div>
      <details class="noc-event" name="noc-scene-panel">
       <summary><span class="noc-event-heading"><small>Up next</small><strong class="noc-event-title"></strong></span>
@@ -296,7 +297,6 @@ function refreshScene(){
    </div>
    <div class="noc-tools">
     <span class="noc-status" role="status"></span>
-    <button type="button"></button>
     <button type="button" class="noc-more" aria-expanded="false">Details</button>
     <details name="noc-scene-panel"><summary>Scene</summary><div class="noc-scene-info"></div></details>
     <details name="noc-scene-panel" id="noc-audience"><summary>Audience details · spoilers</summary><div></div></details>
@@ -304,7 +304,7 @@ function refreshScene(){
    </div>`;
   const more=bar.querySelector('.noc-more');
   more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
-  bar.querySelector('button').onclick=()=>{
+  bar.querySelector('.noc-recalc').onclick=()=>{
    const ctx=SillyTavern.getContext();
    if(!target(ctx)||pending)return;
    const key=ratingKey(ctx);
@@ -314,7 +314,7 @@ function refreshScene(){
   };
   chat.before(bar);
  }
- const button=bar.querySelector('button');
+ const button=bar.querySelector('.noc-recalc');
  button.disabled=pending||!c.getCurrentChatId();
  const queued=ratingRequests.has(ratingKey(c));
  button.dataset.queued=String(queued);
@@ -334,7 +334,8 @@ function refreshScene(){
  set('location',location).title=location;
  set('people','Nearby · '+nearby).title=nearby;
  set('score',(state?.data.rating??65)+'/100');
- set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady').dataset.down=String(delta<0);
+ const trend=set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady');
+ trend.dataset.dir=delta==null?'none':delta>0?'up':delta<0?'down':'flat';
  set('status',status);
  const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
  set('scene-info',[
