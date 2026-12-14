@@ -15,7 +15,7 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 
 ## Choose a show for this chat
 
-Version 3.6.3 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.7.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
 2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
@@ -29,6 +29,10 @@ The choice stays with this chat. Changing the format keeps past events, clock an
 ## Using Director
 
 The Director tracks time, nearby characters, offscreen activity and production decisions. The narrator writes the scene, chooses how characters react and maintains NPC records. A Director review can leave a conversation uninterrupted.
+
+**Recalculate rating next turn** queues one full review in this chat, even for short dialogue. Click **Rating queued · Cancel** to undo it. Reloading clears the request. Cached replies, previews, OOC pauses and failed or invalid assessments leave it queued. A valid **Manual** result restarts the 120-minute interval and follows normal audience and production rules.
+
+**Next major event** tracks in-game time from when the Director first identified the current target. For example, at 16:30 a fixed 18:00 ceremony shows **1 h 30 min**. **≈** marks an estimate within a known window. The bar fills as the story advances. **Due now** does not force the event. **No time yet** means the latest plan has no usable target. Older chats can show a target after the next full review. The Director may miss or revise a time.
 
 The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
@@ -62,7 +66,7 @@ Only player messages that reach the generation interceptor can be reviewed. Slas
 
 ## Audience and scene pacing
 
-The simulated rating starts at 65. At the first full review after 120 game minutes have elapsed or on a new major event, the extension averages three equally weighted channel scores and rounds once. The Director estimates each factor from material available to that audience. Its estimates include buildup, repetition, fatigue and the impact of contrived drama. The table gives percentages in the same order as the score arrays in **Show Current State**.
+The simulated rating starts at 65. At the first full review after 120 game minutes have elapsed, on a manual request or on a new major event, the extension averages three equally weighted channel scores and rounds once. The Director estimates each factor from material available to that audience. Its estimates include buildup, repetition, fatigue and the impact of contrived drama. The table gives percentages in the same order as the score arrays in **Show Current State**.
 
 | Factor | Live | Evening show | Social | Overall |
 |---|---:|---:|---:|---:|

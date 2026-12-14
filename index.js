@@ -237,6 +237,19 @@ function snapshot(c){
  if(!result.s)throw problem('No saved state yet. Send an in-game message first.');
  return result;
 }
+const ratingRequests=new Set();
+const ratingKey=c=>JSON.stringify([c.characters[c.characterId].avatar??c.characterId,c.getCurrentChatId()]);
+function eventProgress(bar,state){
+ const meter=bar.querySelector('progress'),label=bar.querySelector('.noc-countdown');
+ const event=state?.data.nextEvent;
+ meter.hidden=!event;
+ if(!event){label.textContent='Next major event · No time yet';return}
+ const left=Math.max(0,event.at-state.clock);
+ meter.max=Math.max(1,event.at-event.since);
+ meter.value=Math.max(0,meter.max-left);
+ const duration=(left>=60?Math.floor(left/60)+' h ':'')+left%60+' min';
+ label.textContent='Next major event · '+(event.approximate?'≈ ':'')+(left?duration:'Due now');
+}
 function refreshScene(){
  if(typeof document==='undefined')return;
  const chat=document.querySelector('#chat');
@@ -253,11 +266,27 @@ function refreshScene(){
   details.innerHTML='<summary style="cursor:pointer">Audience details · spoilers</summary><div style="white-space:pre-wrap;overflow-wrap:anywhere"></div>';
   details.id='noc-audience';
   bar.insertBefore(details,bar.lastElementChild);
+  const actions=document.createElement('div');
+  actions.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';
+  actions.innerHTML='<button type="button" class="menu_button" style="width:auto"></button><label><span class="noc-countdown"></span> <progress style="width:7em;vertical-align:middle"></progress></label>';
+  actions.querySelector('button').onclick=()=>{
+   const ctx=SillyTavern.getContext();
+   if(!target(ctx)||pending)return;
+   const key=ratingKey(ctx);
+   if(ratingRequests.has(key))ratingRequests.delete(key);
+   else ratingRequests.add(key);
+   refreshScene();
+  };
+  bar.insertBefore(actions,details);
   chat.before(bar);
  }
+ const button=bar.querySelector('button');
+ button.disabled=pending||!c.getCurrentChatId();
+ button.textContent=ratingRequests.has(ratingKey(c))?'Rating queued · Cancel':'Recalculate rating next turn';
  renderInspector(bar);
  const {rows,s:state,instruction,status}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
+ eventProgress(bar,state?.showKey===show(c).key?state:null);
  const t=time(clock),here=state?.data?.here;
  bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · '+ratingLabel(state)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · ' +status;
  bar.querySelector('#noc-audience div').textContent=ratingDetails(state);
@@ -286,7 +315,7 @@ async function review(c,o,system,prompt,preview=false,trace){
 }
 async function previewShow(c,o){
   const {s,rows}=snapshot(c),format=show(c),id=c.getCurrentChatId(),character=c.characterId;
-  const prior=reviewState(s.data);
+  const prior=reviewState(s.data,s.showKey===format.key);
   const payload={...reviewInput(format,o,true),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   const scope=reviewScope(c);
   payload.privateContext=await privateContext(c);
@@ -295,7 +324,7 @@ async function previewShow(c,o){
   if(current.getCurrentChatId()!==id||current.characterId!==character||!target(current)||show(current).key!==format.key)throw problem('Chat or show changed.');
   if(scope!==reviewScope(current))throw problem('Lorebook or connection changed. Retry the preview.');
   const raw=await review(c,o,policy,encode(payload),true);
-  const data=validate(raw,prior.cast);
+  const data=validate(raw,prior.cast,s.clock,prior.nextEvent);
   if(data.transition==='pause')throw problem('Preview returned an OOC pause without a cast review. No state was changed.');
   Object.assign(data,rate(data,s,s.clock,s.clock));
   const {entries,unavailable}=payload.privateContext;
@@ -380,7 +409,7 @@ function mount(){
  field('skip','Short turns to skip',[0,8]);
  field('history','History messages',[2,50]);
  const cadence=document.createElement('small');
- cadence.textContent='Ratings update every 120 game minutes or on a major event.';
+ cadence.textContent='Ratings update every 120 game minutes or on a major event, and on request.';
  panel.append(cadence);
  field('npcs','NPC activity (game minutes)',[5,720]);
  field('soft','Continue on error');
@@ -524,7 +553,7 @@ Use available footage and reports. Respect show privacy and access limits. Never
 attention separately from support, fatigue and credibility.
 
 Estimate all three channels on every non-paused review. The extension starts at 65
-and calculates ratings after 120 cumulative minutes since the last check or on a
+and calculates ratings after 120 cumulative minutes since the last check, on request, or on a
 major event. Set majorResolution true only for a new observable change in stakes,
 such as a decisive result, a public commitment, a consequential discovery or an exit. Exclude plans, rumors,
 replays and continued reactions to the same event.
@@ -579,6 +608,11 @@ within law, safety and voluntary consent.
 ## 5. Check the show schedule
 Follow showFormat for setting, roles, stakes, duration and schedule. Honor existing choices
 and scheduled commitments separately from discretionary twists. Track actual numbers and deadlines.
+For the display only, report nextEvent for the next planned major game, ceremony or
+comparable show milestone after this transition. Use the calendar of now.stamp.
+For a fixed start use its exact time. For a known window estimate a plausible time
+within it and set approximate true. Keep the prior target unless plans change.
+Return null without a time or window. Never schedule or trigger an event for the display.
 Defer unscheduled activity during active scenes. Never import events from another format.
 
 ## 6. Check arrivals
@@ -618,6 +652,7 @@ placeholders, angle brackets and braces from string values.
   "cast":[{"name":"established name","status":"location, activity, aim, move or inactivity"}],
   "others":"later participants and exits",
   "game":"current stakes, deadlines and scheduled events",
+  "nextEvent":{"stamp":"YYYY-MM-DDTHH:mm","approximate":true},
   "open":"unresolved events and witnesses",
   "castLog":"offscreen outcomes with times",
   "media":"specific turning point or audience driver and channel",
@@ -683,7 +718,11 @@ function pairOrder(n){
  });
 }
 // Translate old review fields only in memory. Stored replies and NPC records stay intact.
-function reviewState(data){
+function reviewState(data,sameShow){
+ if(data?.nextEvent&&!sameShow){
+  data={...data};
+  delete data.nextEvent;
+ }
  if(!data||Array.isArray(data.cast))return data;
  const prior={...data,cast:[]};
  const names=['Vale','Jada','Kiki','Mara','Selin','Leon','Rico','Elias','Nix','Tom'];
@@ -723,7 +762,13 @@ function row(r){
  return {speaker:r.is_user?'player':'story',text:norm(s).slice(-2600)};
 }
 function string(v,k,max=400){if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('Invalid field '+k);return v.trim()}
-function validate(raw,previous=[]){
+function plannedEvent(value,base,previous){
+ if(typeof value?.stamp!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value.stamp))return null;
+ const at=(Date.parse(value.stamp+'Z')-Date.UTC(2025,6,12))/60000;
+ if(!Number.isSafeInteger(at)||at<base||time(at).stamp!==value.stamp)return null;
+ return {stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
+}
+function validate(raw,previous=[],base,priorEvent){
  const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
  if(!v||typeof v!=='object'||!Number.isInteger(v.minutes)||v.minutes<0||v.minutes>10080)throw Error('Invalid minutes');
  const transition=v.transition??'scene';
@@ -749,6 +794,8 @@ function validate(raw,previous=[]){
  for(const k of ['others','game','open','castLog','media','fans','producer','recent'])o[k]=string(v[k],k,800);
  o.protect=v.protect===true;
  if(o.protect)o.naturalBreak=false;
+ const event=plannedEvent(v.nextEvent,base,priorEvent);
+ if(event&&base!=null)o.nextEvent=event;
  o.majorResolution=v.majorResolution===true;
  o.audience=scoreAudience(v.audience);
  if(!['none','admit','cancel','override'].includes(v.entry))throw Error('Invalid entry');
@@ -795,9 +842,9 @@ function ratingDetails(state){
   result.from+' → '+state.data.rating+' · Live '+channel('live')+' · Show '+channel('show')+' · Social '+channel('social'),
   result.reason].join('\n');
 }
-function rate(data,prior,base,clock){
+function rate(data,prior,base,clock,manual=false){
  const last=prior?.checkedAt??base;
- const due=data.majorResolution||clock-last>=120;
+ const due=manual||data.majorResolution||clock-last>=120;
  const sample=data.audience;
  delete data.audience;
  data.rating=prior?.data.rating??65;
@@ -805,14 +852,14 @@ function rate(data,prior,base,clock){
    assessment:!sample?'Invalid scores · rating held':'Between checks'};
  const from=data.rating;
  data.rating=sample.total;
- const trigger=data.majorResolution?'Major event':'120 min';
+ const trigger=manual?'Manual':data.majorResolution?'Major event':'120 min';
  const changes={};
  for(const [key,value] of Object.entries(sample.channels)){
   changes[key]=Math.round(100*(value-(prior?.breakdown?.channels?.[key]??from)))/100;
  }
  const audienceResult={from,delta:data.rating-from,changes,trigger,reason:data.media};
  // A selected swipe may shorten the plan below the scheduled check.
- const beforeCheck=data.majorResolution?null:{checkedAt:last,breakdown:prior?.breakdown??null,
+ const beforeCheck=manual||data.majorResolution?null:{checkedAt:last,breakdown:prior?.breakdown??null,
   audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded};
  return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
@@ -926,7 +973,7 @@ function resolved(rows,i){
     if(plan.assessment==='120 min'&&plan.beforeCheck&&clock-plan.beforeCheck.checkedAt<120){
      Object.assign(actual,plan.beforeCheck,{assessment:'Between checks'});
      actual.data.rating=plan.audienceResult.from;
-    }else if(plan.checkedAt===plan.clock&&['120 min','Major event'].includes(plan.assessment)){
+    }else if(plan.checkedAt===plan.clock&&['120 min','Major event','Manual'].includes(plan.assessment)){
      actual.checkedAt=clock;
     }
     return actual;
@@ -1014,12 +1061,13 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   const s=String(u.mes||'').trim();
   
   const gap=morningGap(base,s,prior?.reported==null?prior:null);
-  const light=prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
+  const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
+  const light=!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
   let state;
   if(light){
    state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
-   const previous=reviewState(prior?.data);
+   const previous=reviewState(prior?.data,prior?.showKey===format.key);
    const payload={...reviewInput(format,o,false,gap),lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    mark('Reviewing…');
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
@@ -1036,7 +1084,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    const raw=await review(ctx,o,policy,prompt,false,trace);
    if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
    if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
-   const data=validate(raw,previous?.cast);
+   const data=validate(raw,previous?.cast,base,previous?.nextEvent);
    if(trace)trace.validation='Passed · '+data.transition;
    if(data.transition==='pause'){
     inject(chat,pauseNote,u,fp[idx],'OOC · paused',trace);
@@ -1051,7 +1099,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
    const validScores=!!data.audience;
-   const audience=rate(data,prior,base,clock);
+   const audience=rate(data,prior,base,clock,manual);
    const response=audienceResponse(prior,data,validScores);
    const admit=(!format.custom||seed.dates.length>0)&&data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
    if(admit&&response.ready){response.responded=true;response.declineFrom=null}
@@ -1064,6 +1112,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
   if(!format.custom){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
   u.extra??={};u.extra[memo]=state;
+  if(state.assessment==='Manual')ratingRequests.delete(requestKey);
   inject(chat,state,u,fp[idx],light?'Short turn · +1 min':'Reviewed · +'+state.data.minutes+' min',trace);if(o.alerts==="all")notice(key);
  }catch(err){
   if(trace){
@@ -1079,6 +1128,6 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   inject(chat,fallback(base,prior,seed),u,fp[idx],reason+' · Fallback',trace);
   console.warn('[NOC32] Review skipped',err?.name);
   globalThis.toastr?.warning('Director • Simulation skipped. Director will retry next turn.');
- }finally{pending=false;if(reviewStatus.get(u)?.label==='Reviewing…')mark('Review interrupted')}
+ }finally{pending=false;if(reviewStatus.get(u)?.label==='Reviewing…')mark('Review interrupted');else updateBar()}
 };
 })();
