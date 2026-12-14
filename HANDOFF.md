@@ -30,7 +30,7 @@ Include enabled entries independently of keyword activation for offscreen contin
 
 `row` prepares bounded history for the Director. Keep private user data outside Git. Only request sanitized examples when necessary.
 
-The seven steps in `policy` start with the live transition decision and three illustrative cases. They end with the non-paused JSON structure. Keep the response template aligned with `validate` and the separate pause response. Preview treats the history as past context. The overnight adjustment concerns a possible missing interval in live play.
+The seven steps in `policy` start with the live transition decision and three illustrative cases. They end with the non-paused JSON structure. Keep the response template aligned with `validate` and the separate pause response. Preview requests the full scene at zero minutes via previewTask and rejects pause-only output without retry. Live OOC pauses remain valid. The overnight adjustment concerns a possible missing interval in live play.
 
 `sceneContext` formats the fields selected by `brief` and `fallback` as one line per field. The text inside the scene tags is display and model input, not a JSON interface. Custom readers that parse its old punctuation need updating. Stored instructions retain their original text until replaced. `sceneVoice` supplies narration guidance, while `pauseNote` stands alone. The connection test asks only for OK and still accepts any nonempty reply.
 

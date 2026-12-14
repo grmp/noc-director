@@ -290,12 +290,14 @@ async function previewShow(c,o){
   const payload={...reviewInput(format,o,true),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   const scope=reviewScope(c);
   payload.privateContext=await privateContext(c);
+  payload.previewTask='Return the full current scene and cast review, including established hosts. Use scene with zero minutes. No pause.';
   const current=SillyTavern.getContext();
   if(current.getCurrentChatId()!==id||current.characterId!==character||!target(current)||show(current).key!==format.key)throw problem('Chat or show changed.');
   if(scope!==reviewScope(current))throw problem('Lorebook or connection changed. Retry the preview.');
   const raw=await review(c,o,policy,encode(payload),true);
   const data=validate(raw,prior.cast);
-  if(data.transition!=='pause')Object.assign(data,rate(data,s,s.clock,s.clock));
+  if(data.transition==='pause')throw problem('Preview returned an OOC pause without a cast review. No state was changed.');
+  Object.assign(data,rate(data,s,s.clock,s.clock));
   const {entries,unavailable}=payload.privateContext;
   return 'Preview · unsaved\nWorld Info entries: '+entries.length+' · Unavailable sources: '+unavailable+'\n'+JSON.stringify(data,null,2);
 }
@@ -467,10 +469,12 @@ Never copy private background into scene cues or treat it as aired footage.
 When sources are missing, retain established facts and leave unknowns open.
 
 ## 1. Reconcile time and choose a transition
-If preview is true, treat all history as past context. Assess the current situation
-without replaying or assuming a new player action.
+If preview is true, always return the complete non-paused JSON with transition="scene",
+minutes=0 and the full cast including established hosts. Never return pause for preview.
+Assess the situation at now. Treat history as past context without replaying a player
+action or advancing events. Skip the live transition rules and proceed to step 2.
 In live play, interpret the latest player message in context, including implied jumps.
-For a purely meta question, style note or clarification without story progression,
+Only when preview is false, for a purely meta question, style note or clarification without story progression,
 stop here and return exactly {"transition":"pause","minutes":0}.
 
 For all other turns, compare history with prior (the last review). Recover missing

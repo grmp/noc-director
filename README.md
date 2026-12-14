@@ -11,11 +11,11 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
-**Upgrading to 3.6.2** — Full reviews and previews now send private card and lorebook context to the configured Director connection. Check that connection before sending a message. The next full review reads the current sources. Cached turns keep their existing plans. No card or preset conversion is needed. See [World Info](#where-world-info-comes-from) for scope and cost.
+**Upgrading to 3.6.3** — Full reviews and previews now send private card and lorebook context to the configured Director connection. Check that connection before sending a message. The next full review reads the current sources. Cached turns keep their existing plans. No card or preset conversion is needed. See [World Info](#where-world-info-comes-from) for scope and cost.
 
 ## Choose a show for this chat
 
-Version 3.6.2 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.6.3 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
 2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
@@ -95,7 +95,7 @@ Director sends a separate `privateContext` object with the same system prompt fo
 
 Director reads enabled, nonempty entries including their primary keywords, even when the people involved have not appeared recently. It skips disabled entries, combines duplicate content and does not run the narrator's keyword or probability checks. For example, an absent participant's relationship can inform an offscreen decision without a public reveal. The model must distinguish a known relationship from evidence that someone witnessed it.
 
-**Costs and privacy** — All selected entries go to the Director model on every full review and preview. Large books can increase input costs or exceed the provider's context window. No automatic profile truncation is applied. Unavailable books are skipped. With **Turn Inspector** enabled, check **Director input → privateContext** for private text and the number of unavailable sources. **Run Simulation · Preview** also lists the entry and unavailable-source counts. Preview sends a model request. The connection test sends no card or story data.
+**Costs and privacy** — All selected entries go to the Director model on every full review and preview. Large books can increase input costs or exceed the provider's context window. No automatic profile truncation is applied. Unavailable books are skipped. With **Turn Inspector** enabled, check **Director input → privateContext** for private text and the number of unavailable sources. **Run Simulation · Preview** also lists the entry and unavailable-source counts. Preview requests a full cast review at the current time. A pause-only reply displays an error without an automatic retry. Preview sends a model request. The connection test sends no card or story data.
 
 The extension does not append the private reference object to the narrator prompt or save it in chat metadata. The model may use facts from it in review results. Inspectors can contain secrets. [SillyTavern World Info](https://docs.sillytavern.app/usage/core-concepts/worldinfo/) separately supplies activated entries to the narrator. Director leaves those settings and books unchanged.
 
