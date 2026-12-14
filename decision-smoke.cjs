@@ -3,7 +3,7 @@ const bridge=require('./decision-bridge.cjs');
 const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1 <!-- new character start PRIVATE -->'},{is_user:true,mes:'We talk.'}];
 const ctx={chat,saveSettingsDebounced(){},characters:[{data:{description:'PRIVATE CARD',character_book:{entries:[{content:'PRIVATE LORE'}]},extensions:{noc32:{active:true}}}}],
- characterId:0,mainApi:'openai',getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:{inspector:true}},
+ characterId:0,mainApi:'openai',getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:{inspector:false}},
  generateRaw:async()=>JSON.stringify({cast:[],minutes:1,entry:'none',place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'})};
 let sent=[],finish;
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,SillyTavern:{getContext:()=>ctx},console,fetch:(url,opt)=>{
@@ -11,7 +11,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
 }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{decisionEntries,sceneState,decisionManager,decisionConnection,decisionRequest,traces,resetTraces});})();'),env);
 const endpoint={value:'http://127.0.0.1:8787/v1/systemone'},model={value:'jev-latest'},key={value:'dummy-secret'},enabled={},test={},save={},clear={},status={};
-const box={querySelectorAll:s=>s==='input'?[endpoint,model,key,enabled]:[test,save,clear],querySelector:()=>status};
+const box={querySelectorAll:s=>s==='input'?[endpoint,model,key,enabled]:[test,save,clear],querySelector:s=>s==='select'?enabled:status};
 env.document={createElement:()=>box,getElementById:()=>null};
 env.decisionManager({append(){}},()=>ctx);
 delete env.document;
@@ -35,7 +35,7 @@ async function check(){
  const baseline=await turn();
  assert.equal(sent.length,1);
  chat.splice(0,chat.length,...original);
- enabled.checked=true;enabled.onchange();
+ enabled.value='observe';enabled.onchange();
  const observed=await turn();
  assert.equal(sent.length,2);
  assert.equal(env.traces[0].decision,'Pending');
@@ -89,8 +89,8 @@ async function check(){
  assert.match(env.decisionEntries(idle)[0].body,/Review failed/);
  assert.equal(JSON.stringify(chat),JSON.stringify(savedRows));
  env.document={getElementById:()=>null};env.resetTraces();delete env.document;
- assert.equal(enabled.checked,false);
- enabled.checked=true;enabled.onchange();endpoint.oninput();assert.equal(key.value,'');assert.equal(enabled.checked,false);
+ assert.equal(enabled.value,'off');
+ enabled.value='observe';enabled.onchange();endpoint.oninput();assert.equal(key.value,'');assert.equal(enabled.value,'off');
  // Explicit account persistence across a new manager and chat, never an automatic send.
  endpoint.value='https://api.nano-gpt.com/api/v1/decisions';model.value='typesafe/jev-latest';
  key.value='mock-account-key';key.oninput();
@@ -107,7 +107,7 @@ async function check(){
  delete env.document;
  assert.equal(endpoint.value,'https://api.nano-gpt.com/api/v1/decisions');
  assert.equal(model.value,'typesafe/jev-latest');
- assert.equal(enabled.checked,false);
+ assert.equal(enabled.value,'off');
  const again=test.onclick();
  assert.equal(sent.at(-1).opt.headers.Authorization,'Bearer mock-account-key');
  finish({ok:false,status:401});await again;

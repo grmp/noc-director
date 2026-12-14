@@ -3,14 +3,16 @@ process.chdir(__dirname);
 const code=fs.readFileSync('index.js','utf8');
 // Exercise the real change handler and reload serialized settings.
 {
- const ctx={extensionSettings:{},saveSettingsDebounced(){}}, fields={};
- const sandbox={get:()=>ctx,fields,panel:{append(){}},out:{},document:{createElement:()=>({style:{},append(){}})}};
- const reload=vm.runInNewContext(code.slice(code.indexOf('const defaults='),code.indexOf('const config='))+code.match(/const config=.*;/)[0]+
+ const ctx={extensionSettings:{nocDirector33:{interval:"always",inspector:false}},saveSettingsDebounced(){}}, fields={};
+ const sandbox={config:()=>({interval:"auto",inspector:true}),get:()=>ctx,fields,panel:{append(){}},out:{},document:{createElement:()=>({style:{},append(){}})}};
+ const reload=vm.runInNewContext(code.slice(code.indexOf('const defaults='),code.indexOf('const accountConfig='))+code.match(/const accountConfig=.*;/)[0]+
   code.slice(code.indexOf(' function save(k,value)'),code.indexOf(" field('enabled'"))+
-  "field('skip','Short turns to skip',[0,8]); (c)=>config(c).skip",sandbox);
+  "field('skip','Short turns to skip',[0,8]); (c)=>accountConfig(c).skip",sandbox);
  for(const [input,expected] of [[0,0],[8,8],[9,8],[NaN,2]]){
   fields.skip.valueAsNumber=input;
   fields.skip.onchange();
+  assert.equal(ctx.extensionSettings.nocDirector33.interval,"always");
+  assert.equal(ctx.extensionSettings.nocDirector33.inspector,false);
   assert.equal(fields.skip.value,String(expected));
   assert.equal(reload(JSON.parse(JSON.stringify(ctx))),expected);
  }
@@ -246,8 +248,8 @@ assert.equal(saved().data.rating,80);
 const fields=[{}, {}, {}, {parentElement:{}}, {}];
 const panel={append(){}},out={};
 const ui=vm.runInNewContext(code.slice(code.indexOf('const nocFormat='),code.indexOf('function reviewInput('))+
- code.slice(code.indexOf(' const controls='),code.indexOf(" field('inspector'"))+';({loadShow,target,show})',
- {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},panel,out,pending:false,resetTraces(){},refreshScene(){},hash:()=>1});
+ code.slice(code.indexOf(' const controls='),code.indexOf(" decisionManager(root"))+';({loadShow,target,show})',
+ {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},chatTitle:{},panel,out,pending:false,resetTraces(){},refreshScene(){},hash:()=>1});
 const [active,format,description,days,apply]=fields;
 assert(active.checked);
 current.characters=[{name:'Anyone',data:{description:'PRIVATE unrelated instructions'}}];

@@ -21,7 +21,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   if(answer==='limit')return {ok:false,status:429};
   return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(answer).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
 const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
@@ -44,7 +44,14 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
 (async()=>{
  await run();
  const before=structuredClone(chat);
- enabled.checked=true;enabled.onchange();
+ settings.interval='always';settings.inspector=false;
+ mode.value='active';mode.onchange();
+ assert.equal(env.config(ctx).interval,'auto');assert(env.config(ctx).inspector);
+ mode.value='off';mode.onchange();
+ assert.equal(env.config(ctx).interval,'always');assert(!env.config(ctx).inspector);
+ assert.match(env.requiredReview(null,null,0,0,env.config(ctx)),/Every/);
+ mode.value='active';mode.onchange();
+ assert.equal(env.config({...ctx,getCurrentChatId:()=> 'different'}).interval,'always');
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
@@ -79,7 +86,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
   ['transition',p=>p.data.transition='skip',/Transition/],
   ['boundary',p=>p.data.naturalBreak=true,/boundary/],
   ['format',p=>p.showKey++,/changed/],
-  ['every',()=>settings.interval='always',/Every/],
+
   ['history',()=>settings.history=2,/history/],
  ];
  for(const [name,change,reason] of guards){

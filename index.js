@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,npcs:30,soft:true,debug:false,alerts:'errors'};
-const config=c=>({...defaults,...c.extensionSettings?.nocDirector33});
+const accountConfig=c=>({...defaults,...c.extensionSettings?.nocDirector33});
 const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
 const nocFormat=`NO OFF-CAMERA • Villa Mirador, Mallorca. An 18-day dating competition with a live stream, evening edit and social clips. No cast internet. Bathrooms and changing cubicles are private. Celeste hosts and never dates.
 Use the actual cast and player role. By default ten adult contestants and a Wildcard compete for screen time, sponsorships and survival. Respect established identities and choices. The narrator alone introduces missing participants as needed. Start with provisional compatible pairs where possible. Gold grants an invitation, Black replays evidence. Women choose at the first formal recoupling where applicable. Announce deadlines and risks to singles. One major game or ceremony per full day after lunch at a natural break, by dusk when possible. Survivors and voting determine the finale.
@@ -119,6 +119,14 @@ const decisionQuestions={
  changed:'Has a consequential change to the story world actually occurred, beyond speculation or a proposal?'
 };
 let observer=null;
+function config(c){
+ const o=accountConfig(c);
+ if(observer&&observer.character===c.characterId&&observer.chat===c.getCurrentChatId()){
+  o.inspector=true;
+  if(observer.active)o.interval='auto';
+ }
+ return o;
+}
 function decisionConnection(endpoint,key,model){
  let url;
  try{url=new URL(endpoint.trim())}catch{return null}
@@ -146,9 +154,14 @@ async function decisionRequest(connection,state,questions,scores){
  }
  return result.join(' · ');
 }
-function decisionManager(panel,get){
- const box=document.createElement('details');
- box.innerHTML=`<summary>Decision Connection Manager</summary>
+function decisionManager(panel,get,sync=()=>{}){
+ const box=document.createElement('div');
+ box.className='noc-mode';
+ box.innerHTML=`<label>Decision mode · this session<select class="text_pole">
+ <option value="off">Off · Director only</option><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
+ <small>Both Jev modes enable Turn Inspector and send up to four messages per turn, including private dialogue and OOC. Active uses Automatic and saves scores and usage in this chat.</small>
+ <div role="status"></div>
+ <details><summary>Decision Connection Manager</summary>
  <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
  <label>API endpoint<input class="text_pole" type="url" value="http://127.0.0.1:8787/v1/systemone"></label>
  <label>Model<input class="text_pole" value="jev-latest"></label>
@@ -157,14 +170,11 @@ function decisionManager(panel,get){
  <small>Saving stores the key in plain text in your SillyTavern account settings and potentially backups. Leave unsaved for this tab only.</small>
  <button type="button" class="menu_button">Save connection to account</button>
  <button type="button" class="menu_button">Clear key</button>
- <small>With Turn Inspector on, share up to four recent messages including private dialogue and OOC. Active mode can skip reviews and saves scores and usage in this chat. Every turn still forces review.</small>
- <label>Decision mode<select class="text_pole"><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
- <label class="checkbox_label"><input type="checkbox">Enable Decision API in this chat</label>
- <div role="status"></div>`;
+ </details>`;
  panel.append(box);
- const [endpoint,model,key,enabled]=box.querySelectorAll('input');
+ const [endpoint,model,key]=box.querySelectorAll('input');
  const mode=box.querySelector('select');
- mode.onchange=stop;
+ mode.value='off';
  const [test,saveConnection,clear]=box.querySelectorAll('button'),status=box.querySelector('[role=status]');
  // Keep the connection separate from simulation configuration and review payloads.
  const saved=()=>get().extensionSettings?.nocDecision;
@@ -192,7 +202,8 @@ function decisionManager(panel,get){
  }
  let revision=0;
  function stop(){
-  revision++;observer=null;enabled.checked=false;status.textContent='';
+  revision++;observer=null;mode.value='off';status.textContent='';
+  sync();
  }
  endpoint.oninput=()=>{stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint'};
  model.oninput=stop;
@@ -201,7 +212,7 @@ function decisionManager(panel,get){
   const connection=read();
   if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
   persist(connection);
-  status.textContent='Account save requested.'+(enabled.checked?' Decision API enabled.':'');
+  status.textContent='Account save requested.'+(observer?' Decision API enabled.':'');
  };
  clear.onclick=()=>{
   stop();key.value='';reuse=false;
@@ -209,14 +220,22 @@ function decisionManager(panel,get){
   if(profile)persist({endpoint:profile.endpoint,model:profile.model});
   status.textContent='Key cleared from this tab and account settings. Other open tabs may need reloading.';
  };
- enabled.onchange=()=>{
-  if(!enabled.checked)return stop();
+ mode.onchange=()=>{
+  const selected=mode.value;
+  stop();
+  if(selected==='off')return;
   const c=get(),connection=read();
-  if(!connection||!config(c).enabled||!config(c).inspector||!target(c)||!c.getCurrentChatId()){
-   stop();status.textContent='Check endpoint, model, key, active chat and Turn Inspector.';return;
+  if(!config(c).enabled||!target(c)||!c.getCurrentChatId()){
+   status.textContent='Enable Director and save an active show in Current chat first.';return;
   }
+  if(!connection){
+   box.querySelector('details').open=true;
+   status.textContent='Enter an endpoint, model and key, then select a mode.';return;
+  }
+  mode.value=selected;
   observer={connection,active:mode.value==='active',chat:c.getCurrentChatId(),character:c.characterId,stop};
-  status.textContent=observer.active?'Active review filter enabled.':'Observing this chat.';
+  sync();
+  status.textContent=observer.active?(config(c).skip?'Automatic · Turn Inspector on':'Skipping disabled. Increase Short turns to skip in Advanced settings.'):'Observing · Turn Inspector on';
  };
  test.onclick=async()=>{
   const connection=read(),start=revision;
@@ -753,10 +772,17 @@ function mount(){
  box.id='noc33';box.className='inline-drawer';
  box.innerHTML='<div class="inline-drawer-toggle inline-drawer-header"><b>Reality TV Director</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px"></div></div>';
  host.append(box);
- const panel=box.lastElementChild.firstElementChild,fields={},out=document.createElement('pre');
+ const root=box.lastElementChild.firstElementChild,fields={},out=document.createElement('pre');
+ let panel=root;
+ function group(title){
+  panel=document.createElement('details');
+  const summary=document.createElement('summary');
+  summary.textContent=title;panel.append(summary);root.append(panel);
+  return summary;
+ }
  out.style.cssText='max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.9em';
  function save(k,value){
-  const c=get();c.extensionSettings.nocDirector33={...config(c),[k]:value};c.saveSettingsDebounced();
+  const c=get();c.extensionSettings.nocDirector33={...accountConfig(c),[k]:value};c.saveSettingsDebounced();
   out.textContent='Saved';
   if((k==='enabled'||k==='inspector')&&!value)resetTraces();
   if(k==='enabled'||k==='inspector')refreshScene();
@@ -774,6 +800,7 @@ function mount(){
   };
  }
  field('enabled','Enable Director');
+ const chatTitle=group('Current chat');
  const controls=document.createElement('fieldset');
  controls.innerHTML=`<legend>Current chat</legend>
  <label class="checkbox_label"><input type="checkbox"> Run Director in this chat</label>
@@ -797,6 +824,7 @@ function mount(){
   editing=c.getCurrentChatId();
   controls.disabled=!single(c)||!editing;
   active.checked=target(c);
+  chatTitle.textContent='Current chat · '+(controls.disabled?'Unavailable':active.checked?(saved.format==='custom'?'Custom':'NO OFF-CAMERA'):'Off');
   format.value=saved.format==='custom'?'custom':'noc';
   days.value=saved.dates?.join(', ')||'';
   displayFormat();
@@ -811,17 +839,22 @@ function mount(){
   if(custom&&!validDescription(description.value)){out.textContent='Use plain text without markup, braces or Director tags.';return}
   if(!validDays(dates)){out.textContent='Enter increasing whole days at least three days apart.';return}
   c.chatMetadata.nocShow={...settings(c),enabled:active.checked,format:format.value,...(custom?{description:description.value.trim(),dates}:{})};
-  resetTraces();refreshScene();out.textContent='Chat settings applied.';
+  loadShow();resetTraces();refreshScene();out.textContent='Chat settings applied.';
   try{await c.saveMetadata()}
   catch{if(c.getCurrentChatId()===get().getCurrentChatId())out.textContent='Could not save chat settings. Retry before leaving.'}
  };
  loadShow();
- field('inspector','Turn Inspector (last 10 runs, session only · spoilers)');
- decisionManager(panel,get);
- field('progress','Show progress popup');
+ decisionManager(root,get,()=>{
+  refresh();
+  if(!config(get()).inspector)document.getElementById('noc-inspector')?.remove();
+  refreshScene();
+ });
+ group('Director connection');
  field('profile','Connection Profile',{});
- field('tokens','Output tokens',[512,16000]);
+ const connectionPanel=panel;
+ group('Advanced settings');
  field('interval','Simulation',{auto:'Automatic',always:'Every turn'});
+ field('tokens','Output tokens',[512,16000]);
  field('skip','Short turns to skip',[0,8]);
  field('history','History messages',[2,50]);
  const cadence=document.createElement('small');
@@ -829,16 +862,21 @@ function mount(){
  panel.append(cadence);
  field('npcs','NPC activity (game minutes)',[5,720]);
  field('soft','Continue on error');
+ group('Display & diagnostics');
+ field('progress','Show progress popup');
+ field('inspector','Turn Inspector (last 10 runs · spoilers)');
  field('debug','Log debug details to console');
  field('alerts','Notifications',{errors:'Errors only',all:'Include activation'});
  function refresh(){
   const o=config(get()),p=fields.profile;
+  fields.inspector.disabled=!!observer;fields.interval.disabled=!!observer?.active;
   p.replaceChildren(new Option('Active connection',''));
   for(const item of profiles(get()))p.add(new Option(item.name+' · '+item.model,item.id));
   if(o.profile&&![...p.options].some(x=>x.value===o.profile))p.add(new Option('Missing profile',o.profile));
   for(const [k,e] of Object.entries(fields))if(e.type==='checkbox')e.checked=o[k];else e.value=o[k];
  }
  box.firstElementChild.addEventListener('click',()=>{out.textContent='';refresh()});refresh();
+ panel=connectionPanel;
  const note=document.createElement('small');note.textContent='The profile applies only to Director. Tests and previews each send one request. Previews are never saved. Both preview and state may reveal spoilers.';panel.append(note);
  let busy=false;
  function button(label,fn){
@@ -856,13 +894,14 @@ function mount(){
   if(!reply?.trim())throw problem('Empty response');
   return 'Response received · '+(profiles(c).find(p=>p.id===o.profile)?.name||'Active connection');
  });
+ group('Tests & previews · spoilers');
  button('Compare filter · up to 25 paid Decision requests',(c,o)=>compareFilter(c,o,t=>{out.textContent=t}));
  button('Run Simulation · Preview',previewShow);
  button('Show Current State',c=>{
   const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
  });
  button('Clear display',()=> '');
- panel.append(out);
+ root.append(out);
  const context=get();
  observeTurns(context);
  for(const key of ['CHAT_CHANGED','GENERATION_STOPPED']){
