@@ -233,7 +233,7 @@ function decisionManager(panel,get){
 const filterQuestions={
  routine:'Is the last player message just ordinary in-scene dialogue, listening, a gesture or a minor reaction that fits in one minute with the same people and place? Answer no for OOC, a time jump, a consequential choice, a commitment or scene change.',
  critical:'Is the player explicitly issuing an out-of-character instruction, requesting a time jump, accepting a binding offer or committing to a consequential action now? Answer no for figurative remarks, questions, jokes or references to a future possibility.',
- movement:'Has a participant actually entered or left the current conversation, or has someone moved to a different location in latestNarration or currentPlayerAction? Count crossing to another room. Exclude moving within a room, future plans and retelling past events.',
+ movement:'Does the player change location, or does a speaker physically join or leave the foreground conversation during latestNarration or currentPlayerAction? Count a speaker walking away or entering another room. Ignore movement by background characters, gestures, suggestions to leave, and events mentioned in dialogue.',
  ordinary:'Is this exchange ordinary interaction with no decisive change to relationships, commitments, stakes or show rules? Answer yes for discussion, personal anecdotes, flirting, jokes, reactions, tentative suggestions and remarks about existing conflicts. Answer no for a real new revelation, alliance, binding agreement, vote, show announcement, deadline, scheduled obligation or resolved conflict.',
  boundary:'Does the current scene actually conclude now or switch activities? A pause, a suggestion or a question within the same conversation is not a scene ending.'
 };
@@ -241,7 +241,7 @@ function decisionState(rows,active=false){
  const history=rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',
   text:withoutReport(r.mes).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim().slice(-1600)}));
  return JSON.stringify(active?{
-  earlierContext:history.slice(0,-2),
+  earlierContext:history.slice(0,-2).map(r=>({...r,text:r.text.slice(-400)})),
   latestNarration:history.at(-2)?.text||'',currentPlayerAction:history.at(-1)?.text}:history);
 }
 function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows){
@@ -280,7 +280,7 @@ async function filterDecision(session,rows,baseline,required){
    skip=true;reason='Routine continuation with no material change or break';
   }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain assessment · '+(scores[risk]>0.3?risk:scores.ordinary<0.7?'stakes':'routine');
  }
- return {version:4,answer,reason,skip,fallback:!valid,baseline:!baseline,calls:0,input:0,output:0};
+ return {version:5,answer,reason,skip,fallback:!valid,baseline:!baseline,calls:0,input:0,output:0};
 }
 async function observeDecision(c,trace,rows){
  const session=observer;
@@ -440,7 +440,7 @@ function routeUsage(runs){
 function chatUsage({rows,fp}){
  const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
  if(!runs.length)return '';
- const current=runs.filter(r=>r.version===4);
+ const current=runs.filter(r=>r.version===5);
  const total='Active filter · '+runs.length+(runs.length===1?' decision':' decisions')+' in this chat\n'+routeUsage(runs);
  return current.length&&current.length<runs.length?total+'\nCurrent filter · '+current.length+(current.length===1?' decision':' decisions')+'\n'+routeUsage(current):total;
 }

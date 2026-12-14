@@ -1,10 +1,10 @@
 {
- "display_name":"Reality TV Director 3.13.3",
+ "display_name":"Reality TV Director 3.13.4",
  "loading_order": 410,
  "requires":[], "optional":[],
  "js":"index.js",
  "css":"style.css",
  "author":"NO OFF-CAMERA",
- "version":"3.13.3",
+ "version":"3.13.4",
  "generate_interceptor":"nocDirector32"
 }
