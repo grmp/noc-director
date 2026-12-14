@@ -4,7 +4,7 @@ const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
 let calls=0,questions=0,answer,failed=false,payload;
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
-const ctx={chat,characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
+const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
   payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(data);
  }};

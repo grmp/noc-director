@@ -157,9 +157,9 @@ async function decisionRequest(connection,state,questions,scores){
 function decisionManager(panel,get,sync=()=>{}){
  const box=document.createElement('div');
  box.className='noc-mode';
- box.innerHTML=`<label>Decision mode · this session<select class="text_pole">
+ box.innerHTML=`<label>Decision mode · this chat<select class="text_pole">
  <option value="off">Off · Director only</option><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
- <small>Both Jev modes enable Turn Inspector and send up to four messages per turn, including private dialogue and OOC. Active uses Automatic and saves scores and usage in this chat.</small>
+ <small>Saved automatically for this chat. Both Jev modes enable Turn Inspector and send up to four messages per turn, including private dialogue and OOC. Active uses Automatic and saves scores and usage in this chat.</small>
  <div role="status"></div>
  <details><summary>Decision Connection Manager</summary>
  <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
@@ -200,19 +200,19 @@ function decisionManager(panel,get,sync=()=>{}){
   c.saveSettingsDebounced();
   load();
  }
- let revision=0;
+ let revision=0,editingConnection=false;
  function stop(){
   revision++;observer=null;mode.value='off';status.textContent='';
   sync();
  }
- endpoint.oninput=()=>{stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint'};
- model.oninput=stop;
- key.oninput=()=>{stop();reuse=false;key.placeholder='Enter API key'};
+ endpoint.oninput=()=>{editingConnection=true;stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint'};
+ model.oninput=()=>{editingConnection=true;stop()};
+ key.oninput=()=>{editingConnection=true;stop();reuse=false;key.placeholder='Enter API key'};
  saveConnection.onclick=()=>{
   const connection=read();
   if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
-  persist(connection);
-  status.textContent='Account save requested.'+(observer?' Decision API enabled.':'');
+  persist(connection);editingConnection=false;restore();
+  if(!status.textContent)status.textContent='Account save requested.';
  };
  clear.onclick=()=>{
   stop();key.value='';reuse=false;
@@ -220,22 +220,39 @@ function decisionManager(panel,get,sync=()=>{}){
   if(profile)persist({endpoint:profile.endpoint,model:profile.model});
   status.textContent='Key cleared from this tab and account settings. Other open tabs may need reloading.';
  };
- mode.onchange=()=>{
-  const selected=mode.value;
+ function restore(){
+  const c=get();
+  activate(c,c.chatMetadata?.nocDecisionMode);
+ }
+ function activate(c,selected){
   stop();
-  if(selected==='off')return;
-  const c=get(),connection=read();
-  if(!config(c).enabled||!target(c)||!c.getCurrentChatId()){
-   status.textContent='Enable Director and save an active show in Current chat first.';return;
-  }
-  if(!connection){
-   box.querySelector('details').open=true;
-   status.textContent='Enter an endpoint, model and key, then select a mode.';return;
-  }
+  if(!['active','observe'].includes(selected)||!target(c)||!c.getCurrentChatId())return;
   mode.value=selected;
+  if(!config(c).enabled){status.textContent='Paused · Director disabled.';return}
+  const connection=read();
+  if(editingConnection||!connection){
+   status.textContent='Paused · save the connection or select a mode with a valid tab key.';return;
+  }
   observer={connection,active:mode.value==='active',chat:c.getCurrentChatId(),character:c.characterId,stop};
   sync();
   status.textContent=observer.active?(config(c).skip?'Automatic · Turn Inspector on':'Skipping disabled. Increase Short turns to skip in Advanced settings.'):'Observing · Turn Inspector on';
+ }
+ mode.onchange=async()=>{
+  const selected=mode.value,c=get(),id=c.getCurrentChatId();
+  if(!target(c)||!id||!c.chatMetadata||!c.saveMetadata){
+   stop();status.textContent='Save an active show in Current chat first.';return;
+  }
+  if(selected!=='off'&&read())editingConnection=false;
+  c.chatMetadata.nocDecisionMode=selected;
+  activate(c,selected);
+  if(selected!=='off'&&!read())box.querySelector('details').open=true;
+  const start=revision;
+  try{await c.saveMetadata()}
+  catch{
+   if(start===revision&&id===get().getCurrentChatId()){
+    status.textContent='Mode not saved. Select it again before leaving this chat.';
+   }
+  }
  };
  test.onclick=async()=>{
   const connection=read(),start=revision;
@@ -247,6 +264,7 @@ function decisionManager(panel,get,sync=()=>{}){
   if(start===revision)status.textContent=result;
   test.disabled=false;
  };
+ return restore;
 }
 // Ask only about the latest exchange. Older story beats are context, not new changes.
 const filterQuestions={
@@ -785,6 +803,7 @@ function mount(){
   const c=get();c.extensionSettings.nocDirector33={...accountConfig(c),[k]:value};c.saveSettingsDebounced();
   out.textContent='Saved';
   if((k==='enabled'||k==='inspector')&&!value)resetTraces();
+  if(k==='enabled')restoreMode();
   if(k==='enabled'||k==='inspector')refreshScene();
   if(!value&&(k==='progress'||k==='enabled'))dismissProgress();
  }
@@ -839,12 +858,12 @@ function mount(){
   if(custom&&!validDescription(description.value)){out.textContent='Use plain text without markup, braces or Director tags.';return}
   if(!validDays(dates)){out.textContent='Enter increasing whole days at least three days apart.';return}
   c.chatMetadata.nocShow={...settings(c),enabled:active.checked,format:format.value,...(custom?{description:description.value.trim(),dates}:{})};
-  loadShow();resetTraces();refreshScene();out.textContent='Chat settings applied.';
+  loadShow();resetTraces();restoreMode();refreshScene();out.textContent='Chat settings applied.';
   try{await c.saveMetadata()}
   catch{if(c.getCurrentChatId()===get().getCurrentChatId())out.textContent='Could not save chat settings. Retry before leaving.'}
  };
  loadShow();
- decisionManager(root,get,()=>{
+ const restoreMode=decisionManager(root,get,()=>{
   refresh();
   if(!config(get()).inspector)document.getElementById('noc-inspector')?.remove();
   refreshScene();
@@ -911,10 +930,11 @@ function mount(){
  for(const key of ['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_DELETED','MESSAGE_EDITED','MESSAGE_SWIPED','USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','GENERATION_ENDED']){
   const event=context.eventTypes?.[key];
   if(event)context.eventSource?.on(event,()=>{
-   if(key==='CHAT_CHANGED'){document.getElementById('noc33-scene')?.remove();loadShow()}
+   if(key==='CHAT_CHANGED'){document.getElementById('noc33-scene')?.remove();loadShow();restoreMode()}
    refreshScene();
   });
  }
+ restoreMode();
  refreshScene();
  const c=get();if(c.eventTypes?.CHAT_CHANGED)c.eventSource?.on(c.eventTypes.CHAT_CHANGED,()=>{out.textContent=''});
 }

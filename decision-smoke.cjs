@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('nod
 const bridge=require('./decision-bridge.cjs');
 const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1 <!-- new character start PRIVATE -->'},{is_user:true,mes:'We talk.'}];
-const ctx={chat,saveSettingsDebounced(){},characters:[{data:{description:'PRIVATE CARD',character_book:{entries:[{content:'PRIVATE LORE'}]},extensions:{noc32:{active:true}}}}],
+const ctx={chat,chatMetadata:{},async saveMetadata(){},saveSettingsDebounced(){},characters:[{data:{description:'PRIVATE CARD',character_book:{entries:[{content:'PRIVATE LORE'}]},extensions:{noc32:{active:true}}}}],
  characterId:0,mainApi:'openai',getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:{inspector:false}},
  generateRaw:async()=>JSON.stringify({cast:[],minutes:1,entry:'none',place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'})};
 let sent=[],finish;
@@ -100,10 +100,22 @@ async function check(){
  assert.equal(ctx.extensionSettings.nocDecision.key,'mock-account-key');
  assert(!JSON.stringify([chat,env.traces,ctx.extensionSettings.nocDirector33]).includes('mock-account-key'));
  ctx.extensionSettings=JSON.parse(JSON.stringify(ctx.extensionSettings));
+ const firstChat=structuredClone(ctx.chatMetadata);
+ assert.deepEqual(firstChat,{nocDecisionMode:'observe'});
+ ctx.chatMetadata={};
  ctx.getCurrentChatId=()=> 'other';
  endpoint.value=model.value='';
  env.document={createElement:()=>box};
- env.decisionManager({append(){}},()=>ctx);
+ const restore=env.decisionManager({append(){}},()=>ctx);
+ restore();
+ assert.equal(enabled.value,'off');
+ ctx.chatMetadata=firstChat;ctx.getCurrentChatId=()=> 'chat';restore();
+ assert.equal(enabled.value,'observe');
+ enabled.value='active';await enabled.onchange();
+ ctx.chatMetadata=JSON.parse(JSON.stringify(ctx.chatMetadata));restore();
+ assert.equal(enabled.value,'active');
+ enabled.value='off';await enabled.onchange();restore();
+ assert.deepEqual(ctx.chatMetadata,{nocDecisionMode:'off'});
  delete env.document;
  assert.equal(endpoint.value,'https://api.nano-gpt.com/api/v1/decisions');
  assert.equal(model.value,'typesafe/jev-latest');
