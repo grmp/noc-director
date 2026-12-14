@@ -558,6 +558,41 @@ chat.push({is_user:true,mes:'I sit.'});
 await run();
 assert.equal(meter.hidden,true);
 assert.equal(saved().assessment,'Between checks');
+// Display-only announcements, including unscheduled and old time-only plans.
+const tile=select('.noc-event-title'),start=select('.noc-start'),teaser=select('.noc-preview');
+async function announcement(nextEvent,minutes=1){
+ data.nextEvent=nextEvent;
+ data.minutes=minutes;
+ chat.push({mes:'The scene continues.'},{is_user:true,mes:'I look around.'});
+ const message=await run();
+ assert(!message.includes('Sunset relay')&&!message.includes('Race by the pool'));
+}
+const relay={title:'Sunset relay',preview:'Race by the pool for the first pick.',stamp:'2025-07-12T19:00',approximate:false};
+await announcement(relay);
+assert.equal(tile.textContent,relay.title);
+assert.equal(teaser.textContent,relay.preview);
+assert.equal(start.textContent,'Day 1 · 19:00');
+assert.equal(meter.hidden,false);
+assert.match(system,/Exclude secrets/);
+await announcement({...relay,stamp:'2025-07-13T01:30',approximate:true});
+assert.equal(start.textContent,'Day 1 · ≈ 01:30 (night)');
+assert.equal(input.prior.nextEvent.title,relay.title);
+await announcement({...relay,stamp:null});
+assert.equal(tile.textContent,relay.title);
+assert.equal(start.textContent,'No time yet');
+assert.equal(meter.hidden,true);
+assert.equal(countdown.textContent,'');
+await announcement({...relay,title:'<script>unsafe</script>'});
+assert.equal(tile.textContent,'Next major event');
+assert.equal(teaser.textContent,'More details to come.');
+assert.equal(meter.hidden,false);
+await announcement({...relay,preview:'{{unsafe}}'},400);
+assert.equal(teaser.textContent,'More details to come.');
+assert.equal(countdown.textContent,'Due now');
+assert.equal(meter.value,meter.max);
+await announcement(null);
+assert.equal(tile.textContent,'Event to be announced');
+assert.equal(meter.hidden,true);
 delete global.document;
 // The selected reply alone confirms a cut. A suggestion or an overdue cue never does.
 chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I wait.'});

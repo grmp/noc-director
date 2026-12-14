@@ -241,15 +241,30 @@ function snapshot(c){
 const ratingRequests=new Set();
 const ratingKey=c=>JSON.stringify([c.characters[c.characterId].avatar??c.characterId,c.getCurrentChatId()]);
 function eventProgress(bar,state){
- const meter=bar.querySelector('progress'),label=bar.querySelector('.noc-countdown');
  const event=state?.data.nextEvent;
- meter.hidden=!event;
- if(!event){label.textContent='No time yet';return}
- const left=Math.max(0,event.at-state.clock);
- meter.max=Math.max(1,event.at-event.since);
- meter.value=Math.max(0,meter.max-left);
- const duration=(left>=60?Math.floor(left/60)+' h ':'')+left%60+' min';
- label.textContent=(event.approximate?'≈ ':'')+(left?duration:'Due now');
+ const meter=bar.querySelector('progress'),label=bar.querySelector('.noc-countdown');
+ const title=bar.querySelector('.noc-event-title'),start=bar.querySelector('.noc-start');
+ const panel=bar.querySelector('.noc-event');
+ const timed=Number.isSafeInteger(event?.at);
+ const name=event?.title||(timed?'Next major event':'Event to be announced');
+ const target=timed?time(event.at):null;
+ const overnight=target&&Number(target.stamp.slice(11,13))<6;
+ const when=target?'Day '+target.day+' · '+(event.approximate?'≈ ':'')+target.stamp.slice(11)+(overnight?' (night)':''):'No time yet';
+ title.textContent=name;
+ start.textContent=when;
+ bar.querySelector('.noc-preview').textContent=event?.preview||'More details to come.';
+ meter.hidden=!timed;
+ label.textContent='';
+ panel.dataset.due='false';
+ if(timed){
+  const left=Math.max(0,event.at-state.clock);
+  meter.max=Math.max(1,event.at-event.since);
+  meter.value=Math.max(0,meter.max-left);
+  const duration=(left>=60?Math.floor(left/60)+' h ':'')+left%60+' min';
+  label.textContent=left?(event.approximate?'≈ ':'')+duration:'Due now';
+  panel.dataset.due=String(!left);
+ }
+ return name+' · '+when;
 }
 function refreshScene(){
  if(typeof document==='undefined')return;
@@ -265,9 +280,19 @@ function refreshScene(){
   bar.innerHTML=`
    <div class="noc-metrics">
     <div><small class="noc-day"></small><strong class="noc-clock"></strong></div>
-    <div><strong class="noc-location"></strong><span class="noc-people"></span></div>
+    <div><details class="noc-cast" name="noc-scene-panel">
+     <summary><strong class="noc-location"></strong><span class="noc-people"></span></summary>
+    </details></div>
     <div><small>Rating</small><strong class="noc-score"></strong> <span class="noc-trend"></span></div>
-    <div><small>Next major event</small><strong class="noc-countdown"></strong><progress aria-label="Time to next major event"></progress></div>
+    <div>
+     <details class="noc-event" name="noc-scene-panel">
+      <summary><span class="noc-event-heading"><small>Up next</small><strong class="noc-event-title"></strong></span>
+       <span class="noc-schedule"><span class="noc-start"></span><span class="noc-countdown"></span></span>
+       <progress aria-label="Progress to next major event"></progress>
+      </summary>
+      <div class="noc-preview"></div>
+     </details>
+    </div>
    </div>
    <div class="noc-tools">
     <span class="noc-status" role="status"></span>
@@ -298,7 +323,7 @@ function refreshScene(){
  const {rows,s:state,instruction,status}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
  const activePlan=state?.showKey===show(c).key?state:null;
- eventProgress(bar,activePlan);
+ const targetLabel=eventProgress(bar,activePlan);
  const t=time(clock),here=state?.data?.here;
  const place=state?.data.place,location=place&&place!=='-'?place:'Location unknown';
  const nearby=here==='-'?'Nobody':here||'Unknown';
@@ -312,8 +337,6 @@ function refreshScene(){
  set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady').dataset.down=String(delta<0);
  set('status',status);
  const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
- const targetTime=activePlan?.data.nextEvent;
- const targetLabel=targetTime?('Day '+time(targetTime.at).day+' · '+(targetTime.approximate?'≈ ':'')+time(targetTime.at).stamp.slice(11)):'No time yet';
  set('scene-info',[
   'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,
   'Scheduled rating check · '+(check?check+' min remaining':'Due'),
@@ -642,7 +665,13 @@ For the display only, report nextEvent for the next planned major game, ceremony
 comparable show milestone after this transition. Use the calendar of now.stamp.
 For a fixed start use its exact time. For a known window estimate a plausible time
 within it and set approximate true. Keep the prior target unless plans change.
-Return null without a time or window. Never schedule or trigger an event for the display.
+Use the language of the current narration for display text. Use a short public title (up to 60 characters) and one inviting preview sentence
+(up to 180 characters) describing the announced activity and stakes. Use only what
+the audience has already learned from public rules or narrated announcements.
+Exclude secrets, proposed twists, outcomes and private plans. Leave unknown text
+empty. Keep announced details until revised. Use stamp null for an announced event
+with no time or window, and nextEvent null if there is no upcoming milestone.
+Never schedule or trigger an event for the display.
 Defer unscheduled activity during active scenes. Never import events from another format.
 
 ## 6. Check arrivals
@@ -687,7 +716,7 @@ placeholders, angle brackets and braces from string values.
   "cast":[{"name":"established name","status":"location, activity, aim, move or inactivity"}],
   "others":"later participants and exits",
   "game":"current stakes, deadlines and scheduled events",
-  "nextEvent":{"stamp":"YYYY-MM-DDTHH:mm","approximate":true},
+  "nextEvent":{"title":"","preview":"","stamp":"YYYY-MM-DDTHH:mm","approximate":true},
   "open":"unresolved events and witnesses",
   "castLog":"offscreen outcomes with times",
   "media":"specific turning point or audience driver and channel",
@@ -798,10 +827,15 @@ function row(r){
 }
 function string(v,k,max=400){if(typeof v!=='string'||!v.trim()||v.length>max)throw Error('Invalid field '+k);return v.trim()}
 function plannedEvent(value,base,previous){
+ const clean=(v,max)=>typeof v==='string'&&v.trim().length<=max&&
+  !/[<>{}]|NOC32_|^\s*-\s*$/i.test(v)?v.trim().replace(/\s+/g,' '):'';
+ const title=clean(value?.title,60),preview=clean(value?.preview,180);
+ const info=title?{title,preview}:{};
+ if(title&&value.stamp==null)return {...info,stamp:null};
  if(typeof value?.stamp!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value.stamp))return null;
  const at=(Date.parse(value.stamp+'Z')-Date.UTC(2025,6,12))/60000;
  if(!Number.isSafeInteger(at)||at<base||time(at).stamp!==value.stamp)return null;
- return {stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
+ return {...info,stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
 }
 function validate(raw,previous=[],base,priorEvent){
  const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
