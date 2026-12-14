@@ -13,9 +13,22 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 
 **Upgrading to 3.6.3** — Full reviews and previews now send private card and lorebook context to the configured Director connection. Check that connection before sending a message. The next full review reads the current sources. Cached turns keep their existing plans. No card or preset conversion is needed. See [World Info](#where-world-info-comes-from) for scope and cost.
 
+## Optional Decision observer (3.11.0)
+
+This experiment is off by default. It runs alongside play and never controls timing, ratings, reviews, production or narration. Existing installations only need a page reload after replacing the folder.
+
+1. For Jev, open a terminal in the installed extension folder on the **browser computer**. With Node.js 20+ run `node decision-bridge.cjs http://127.0.0.1:8000`. Replace the last argument with the exact SillyTavern origin from your address bar, including scheme and port (for example `http://localhost:8000`). Keep the terminal open. Stop with Ctrl+C. No npm install is needed.
+2. In an active Director chat enable **Turn Inspector**. Open **Decision Connection Manager**. Keep the local API endpoint `http://127.0.0.1:8787/v1/systemone` and model `jev-latest` or enter another trusted [System One](https://docs.typesafe.ai/api/system-one) endpoint and model. Direct browser connections require CORS support and HTTPS or loopback HTTP. OpenAI chat endpoints are incompatible.
+3. Enter the API key last. **Test Decision API** sends one potentially billable synthetic question. A result such as `test 99%` confirms a valid response. Check the bridge terminal, origin and browser network permissions on connection errors. Check the API key on HTTP 401.
+4. Check **Observe this chat**. On a new turn, open **Turn Inspector** and compare **Decision observer** with the Director request and output. For example, a short “Yes” after a consequential proposal might show high `review` even when Automatic reused the plan. Percentages estimate the chance of yes for a fresh review, scene protection, a natural break and an actual consequential change. They are independent estimates.
+
+Each fresh turn including short turns and OOC can send one paid request with the last four non-system messages (up to 1,600 characters each, including player input). HTML comments are removed. Dialogue may still contain secrets. No separate card, lorebook, plan or system prompt is attached. Cached turns, continuations and previews skip observation. Failed requests appear in the inspector. Play does not wait.
+
+Only use trusted endpoints and a trusted local machine. The bridge listens on IPv4 loopback and forwards the key and request to TypeSafe over HTTPS. The masked key remains accessible to scripts on the page. Director keeps the connection in this tab only. Editing the endpoint clears the key. Editing connection details, switching chats, applying chat settings or disabling Director or the inspector stops observation. **Clear key** forgets the key. Reloading resets all Decision fields. Already sent requests cannot be recalled.
+
 ## Choose a show for this chat
 
-Version 3.10.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.11.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
 2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
