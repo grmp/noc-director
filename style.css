@@ -360,6 +360,11 @@
 }
 #noc33-scene .noc-scene-info {font-size:.92em}
 #noc33-scene #noc-audience>div {color:var(--soft);font-size:.92em}
+#noc33-scene #noc-decisions>div {max-height:34vh;white-space:normal}
+#noc33-scene #noc-decisions details+details {border-top:1px solid var(--line)}
+#noc33-scene #noc-decisions details>summary {color:var(--soft);font-size:.92em;white-space:normal}
+#noc33-scene #noc-decisions details[open]>summary {color:var(--mint)}
+#noc33-scene #noc-decisions details>div {border:0;background:transparent;max-height:none;overflow-wrap:anywhere;line-height:1.55;padding:0 8px}
 #noc33-scene #noc-inspector>div {white-space:normal}
 #noc33-scene #noc-inspector select {width:100%;margin-bottom:6px}
 #noc33-scene #noc-inspector details {margin-top:6px}

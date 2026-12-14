@@ -1,4 +1,4 @@
-/* Reality TV Director. SillyTavern single-character Chat Completion only. Optional session-only Decision API. */
+/* Reality TV Director. SillyTavern single-character Chat Completion only. Optional account-level Decision API. */
 (()=>{
 'use strict';
 const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,npcs:30,soft:true,debug:false,alerts:'errors'};
@@ -148,25 +148,63 @@ async function decisionRequest(connection,state,questions){
 function decisionManager(panel,get){
  const box=document.createElement('details');
  box.innerHTML=`<summary>Decision Connection Manager</summary>
- <small>System One API · session only. Default requires the local Jev bridge. Use trusted endpoints only. Testing sends synthetic data.</small>
+ <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
  <label>API endpoint<input class="text_pole" type="url" value="http://127.0.0.1:8787/v1/systemone"></label>
  <label>Model<input class="text_pole" value="jev-latest"></label>
  <label>API key<input class="text_pole" type="password" autocomplete="off"></label>
  <button type="button" class="menu_button">Test Decision API</button>
+ <small>Saving stores the key in plain text in your SillyTavern account settings and potentially backups. Leave unsaved for this tab only.</small>
+ <button type="button" class="menu_button">Save connection to account</button>
  <button type="button" class="menu_button">Clear key</button>
  <small>With Turn Inspector enabled, send up to four recent messages including private dialogue and OOC to this API on fresh turns. Results never affect play.</small>
  <label class="checkbox_label"><input type="checkbox">Observe this chat</label>
  <div role="status"></div>`;
  panel.append(box);
  const [endpoint,model,key,enabled]=box.querySelectorAll('input');
- const [test,clear]=box.querySelectorAll('button'),status=box.querySelector('[role=status]');
- const read=()=>decisionConnection(endpoint.value,key.value,model.value);
+ const [test,saveConnection,clear]=box.querySelectorAll('button'),status=box.querySelector('[role=status]');
+ // Keep the connection separate from simulation configuration and review payloads.
+ const saved=()=>get().extensionSettings?.nocDecision;
+ let reuse=false;
+ function load(){
+  const profile=saved();
+  if(typeof profile?.endpoint!=='string'||typeof profile.model!=='string')return;
+  endpoint.value=profile.endpoint;
+  model.value=profile.model;
+  reuse=typeof profile.key==='string'&&!!profile.key;
+  key.value='';
+  key.placeholder=reuse?'Saved key · type to replace':'Enter API key';
+ }
+ load();
+ function read(){
+  const profile=saved();
+  const stored=reuse&&endpoint.value===profile?.endpoint?profile.key||'':'';
+  return decisionConnection(endpoint.value,key.value||stored,model.value);
+ }
+ function persist(profile){
+  const c=get();
+  c.extensionSettings.nocDecision=profile;
+  c.saveSettingsDebounced();
+  load();
+ }
  let revision=0;
  function stop(){
   revision++;observer=null;enabled.checked=false;status.textContent='';
  }
- endpoint.oninput=clear.onclick=()=>{stop();key.value=''};
- model.oninput=key.oninput=stop;
+ endpoint.oninput=()=>{stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint'};
+ model.oninput=stop;
+ key.oninput=()=>{stop();reuse=false;key.placeholder='Enter API key'};
+ saveConnection.onclick=()=>{
+  const connection=read();
+  if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
+  persist(connection);
+  status.textContent='Account save requested.'+(enabled.checked?' Observing this chat.':'');
+ };
+ clear.onclick=()=>{
+  stop();key.value='';reuse=false;
+  const profile=saved();
+  if(profile)persist({endpoint:profile.endpoint,model:profile.model});
+  status.textContent='Key cleared from this tab and account settings. Other open tabs may need reloading.';
+ };
  enabled.onchange=()=>{
   if(!enabled.checked)return stop();
   const c=get(),connection=read();
@@ -318,7 +356,78 @@ function sceneState(c){
   if(i!==idx)status+=state?' · Previous state':' · Opening values';
   status='Turn '+turn+' · '+status;
  }
- return {rows,s:state,instruction:current?.text,status};
+ return {rows,fp,turn,s:state,instruction:current?.text,status};
+}
+// Reconstruct authorized cues from the saved plan. Only the selected report
+// can confirm a cutaway or correct elapsed time and the resulting rating.
+function decisionEntries({rows,fp,turn}){
+ const entries=[];
+ for(let i=rows.length-1;i>=0&&entries.length<10;i--){
+  const user=rows[i];
+  if(!user.is_user)continue;
+  const title='Turn '+turn--;
+  const saved=user.extra?.[memo],note=user.extra?.noc33Instruction;
+  const plan=saved?.hash===fp[i]?saved:null;
+  const mode=note?.hash===fp[i]?note.mode:null;
+  const trace=traces.find(t=>t.user===user&&t.hash===fp[i]&&t.decision);
+  const live=reviewStatus.get(user);
+  const status=live?.hash===fp[i]?live.label:null;
+  if(!plan&&!mode&&!status&&!trace)continue;
+  const lines=[];
+  let label=status||mode||'No saved plan';
+  if(plan?.data){
+   const report={},actual=resolved(rows,i,report),a=plan.data;
+   const start=Number.isInteger(plan.start)?time(plan.start):null;
+   label=(start?'Day '+start.day+' · '+start.stamp.slice(11)+' · ':'')+
+    (plan.fast?'Short turn':'Review · '+(a.transition||'scene'));
+   if(mode==='Cached')lines.push('Reused the saved plan. No fresh review.');
+   if(plan.fast)lines.push('Eligible short dialogue. Kept the previous scene without new production cues.');
+   const minutes=(start?plan.clock-plan.start:a.minutes)??'—';
+   lines.push('Time · '+minutes+' min planned · '+(actual.reported!=null?actual.reported+' min reported':
+    actual.invalidReport?'invalid report, plan retained':'no timing report'));
+   lines.push('Rating · '+(actual.data.rating??'—')+' · '+(actual.assessment||'no assessment recorded')+
+    (actual.assessment!==plan.assessment?' · scheduled check reversed after timing correction':''));
+   if(['Manual','Major event','120 min'].includes(actual.assessment)&&actual.audienceResult){
+    const rating=actual.audienceResult;
+    lines.push('Measured · '+rating.from+' → '+actual.data.rating+(rating.reason&&rating.reason!=='-'?' · '+rating.reason:''));
+   }
+   if(!plan.fast){
+    const block=a.protect?'scene protected':!a.naturalBreak?'no natural break':'';
+    lines.push('Scene · '+(block||'natural break'));
+    const production=plan.event?'Intervention authorized · '+plan.event:
+     plan.admit?'Arrival authorized · '+a.entry:
+     plan.declineFrom!=null?'Decline pending · '+(block||'no intervention approved'):
+     plan.responded?'Already responded to the decline':
+     'No discretionary intervention authorized';
+    lines.push('Production · '+production);
+    if(a.entry==='cancel')lines.push('Arrival cancelled');
+    const cut=block||((plan.event||plan.admit)?'production cue takes priority':
+     plan.clock-plan.cutSince>=90?'requested after 90+ min':a.cut&&a.cut!=='-'?'optional suggestion':'no suggestion');
+    lines.push('Cutaway · '+cut);
+    if(a.producer&&a.producer!=='-')lines.push('Producer note · '+a.producer);
+   }
+   if(report.cutaway)lines.push('Selected reply · cutaway confirmed');
+  }else if(mode==='OOC · paused')lines.push('Out of character. No game time advanced.');
+  else if(mode?.includes('Fallback'))lines.push('Review failed. Kept the last confirmed time without a new plan.');
+  if(trace)lines.push('Observer only · '+trace.decision);
+  entries.push({title:title+' · '+label,body:lines.join('\n')});
+ }
+ return entries;
+}
+function renderDecisionLog(pane,scene){
+ if(!pane.open)return;
+ const body=pane.lastElementChild,entries=decisionEntries(scene);
+ const signature=JSON.stringify(entries);
+ if(pane.logSignature===signature)return;
+ pane.logSignature=signature;
+ const items=entries.map(({title,body:text},i)=>{
+  const item=document.createElement('details'),head=document.createElement('summary'),content=document.createElement('div');
+  head.textContent=title;content.textContent=text;
+  item.open=body.children[i]?.firstElementChild?.textContent===title?body.children[i].open:i===0;
+  item.append(head,content);
+  return item;
+ });
+ body.replaceChildren(...(items.length?items:['No matching Director decisions yet.']));
 }
 function snapshot(c){
  if(!target(c))throw problem('Enable Director for this single-character chat first.');
@@ -387,9 +496,11 @@ function refreshScene(){
     <span class="noc-status" role="status"></span>
     <button type="button" class="noc-more" aria-expanded="false">Details</button>
     <details name="noc-scene-panel"><summary>Scene</summary><div class="noc-scene-info"></div></details>
+    <details name="noc-scene-panel" id="noc-decisions"><summary>Decision Log · spoilers</summary><div></div></details>
     <details name="noc-scene-panel" id="noc-audience"><summary>Audience details · spoilers</summary><div></div></details>
     <details name="noc-scene-panel"><summary>Last Director instruction</summary><pre></pre></details>
    </div>`;
+  bar.querySelector('#noc-decisions').ontoggle=updateBar;
   const more=bar.querySelector('.noc-more');
   more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
   bar.querySelector('.noc-recalc').onclick=()=>{
@@ -408,7 +519,9 @@ function refreshScene(){
  button.dataset.queued=String(queued);
  button.textContent=queued?'Rating queued · Cancel':'Recalculate rating next turn';
  renderInspector(bar);
- const {rows,s:state,instruction,status}=sceneState(c);
+ const scene=sceneState(c);
+ const {rows,s:state,instruction,status}=scene;
+ renderDecisionLog(bar.querySelector('#noc-decisions'),scene);
  const clock=state?.clock??opening(rows[0]?.mes);
  const activePlan=state?.showKey===show(c).key?state:null;
  const targetLabel=eventProgress(bar,activePlan);
@@ -1126,7 +1239,7 @@ const reportBlock=/<!--\s*NOC32_REPORT\b([\s\S]*?)-->/gi;
 function withoutReport(value){
  return String(value??'').replace(reportBlock,'');
 }
-function resolved(rows,i){
+function resolved(rows,i,diagnostics){
  const plan=rows[i]?.extra?.[memo],reply=rows[i+1];
  if(!Number.isInteger(plan?.start)||!reply||reply.is_user||reply.is_system)return plan;
  const blocks=[...String(reply.mes).matchAll(reportBlock)];
@@ -1138,7 +1251,7 @@ function resolved(rows,i){
     const clock=plan.start+n;
     const actual={...plan,clock,checkedAt:Math.min(plan.checkedAt??plan.start,clock),review:Math.min(plan.review,clock),reported:n,
      data:{...plan.data,minutes:n}};
-    if(report.cutaway===true)actual.cutSince=clock;
+    if(report.cutaway===true){actual.cutSince=clock;if(diagnostics)diagnostics.cutaway=true}
     if(plan.assessment==='120 min'&&plan.beforeCheck&&clock-plan.beforeCheck.checkedAt<120){
      Object.assign(actual,plan.beforeCheck,{assessment:'Between checks'});
      actual.data.rating=plan.audienceResult.from;
@@ -1192,6 +1305,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
  const format=show(ctx);
  const key=ctx.getCurrentChatId(), start=ctx.characterId;
  const fp=fingerprint(rows.slice(0,idx+1));
+ if(trace)trace.hash=fp[idx];
  const fresh=()=>{const c=SillyTavern.getContext();return target(c)&&show(c).key===format.key&&c.characterId===start&&c.getCurrentChatId()===key&&c.chat.filter(r=>!r.is_system)[idx]===u&&fingerprint(c.chat.filter(r=>!r.is_system).slice(0,idx+1))[idx]===fp[idx]};
  let prior=null,at=-1,seed;
  for(let j=idx;j>=0;j--){

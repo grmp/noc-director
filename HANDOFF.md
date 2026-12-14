@@ -16,7 +16,7 @@ The repository root is the extension. Keep `manifest.json`, `index.js` and `styl
 | `[NOC32_SCENE]…[/NOC32_SCENE]` | Temporary system instruction for the narrator |
 | `NOC32_REPORT` in the selected narrator reply | Optional elapsed-time correction and cutaway confirmation |
 
-`mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review.
+`mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store Director profile credentials or silently change providers. Routing changes apply on the next fresh review.
 
 `policy` is a single static Director system message. `reviewInput` puts `showFormat`, `closedCast`, `activityMinutes`, `preview` and `overnightGap` in the JSON input for both routes. `show` selects `nocFormat` or the validated chat description. `inject` quotes the public format for the narrator on regular, short, continued and fallback turns. Pause stays separate. Never put private notes into this setting.
 
@@ -92,9 +92,13 @@ The manifest loads `style.css` scoped to `#noc33-scene`. Up to 1100px the Detail
 
 ## Decision observer (3.11.0)
 
-`decisionManager` holds a tab-only connection. `resetTraces` disarms the chat binding. After cached paths exit, `observeDecision` runs without awaiting either a short or full turn. It strips HTML comments from copies of up to four messages and sends one System One request with four named noul questions. `decisionRequest` validates probabilities and returns only a summary or safe status. Only the originating inspector trace receives it. No saved fields, model routing changes or migration. A reset discards the trace but cannot retract a dispatched request.
+`decisionManager` defaults to tab-only. Since 3.12.0 an explicit account save writes endpoint, model and plaintext key to `extensionSettings.nocDecision` via `saveSettingsDebounced`. Keep this separate from Director configuration. Only reuse a saved key for its saved endpoint. Changing the endpoint invalidates reuse. Clearing the key retains the saved endpoint and model. A server settings backup or another open tab may still contain the key. `resetTraces` disarms the chat binding. After cached paths exit, `observeDecision` runs without awaiting either a short or full turn. It strips HTML comments from copies of up to four messages and sends one System One request with four named noul questions. `decisionRequest` validates probabilities and returns only a summary or safe status. Only the originating inspector trace receives it. No saved fields, model routing changes or migration. A reset discards the trace but cannot retract a dispatched request.
 
 The optional Node adapter `decision-bridge.cjs` accepts one configured browser origin, binds 127.0.0.1:8787 and forwards only to TypeSafe with redirects disabled. It holds no configured key. Direct TypeSafe preflight rejected localhost:8000 during development. See [setup](README.md#optional-decision-observer-3110) for trust boundaries. Browser timeout is 15 seconds, upstream timeout 13 seconds. Run `node decision-smoke.cjs` with loopback access for mocked settings, interceptor and real local HTTP with simulated upstream. This does not verify a paid request, browser permissions or decision quality.
+
+## Decision Log (3.12.0)
+
+`decisionEntries` reads up to ten latest matching player turns from `sceneState` using the history fingerprints. It summarizes saved plans, pause or fallback instructions and current review status. `resolved` supplies selected timing, rating corrections and optional cutaway confirmation. Show producer comments as model notes. Never infer that an authorized cue was narrated. A matching session trace can add observer scores by user message identity and hash. No new chat fields or calls. Replaced plans, discarded replies and rejected proposals cannot be reconstructed. `renderDecisionLog` uses text nodes in a separate spoiler disclosure and does not require the inspector.
 
 ## Diagnostics and verification
 
