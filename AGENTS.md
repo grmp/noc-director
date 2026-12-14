@@ -29,4 +29,4 @@ Keep these files useful as current references. Skip cosmetic rewrites and empty 
 
 Preserve the previous build. Deliver a ready-to-copy folder or updated package. Identify what to replace, whether a restart is necessary, any relevant limitation and one in-game observation for gameplay changes. For documentation-only work, state whether runtime behavior changed.
 
-Keep the owner's Git remote. Use only the GitHub handle `grmp` and the matching GitHub noreply address for both author and committer. Verify both identities privately before publishing. Never print personal identity details. Publish only with explicit authorization.
+Keep the owner's Git remote. Use only the GitHub handle and the matching GitHub noreply address for both author and committer. Verify both identities privately before publishing. Never print personal identity details. Publish only with explicit authorization.
