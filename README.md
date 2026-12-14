@@ -15,7 +15,7 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 
 ## Choose a show for this chat
 
-Version 3.7.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.8.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
 2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
@@ -57,6 +57,14 @@ Enable **Turn Inspector** in the Director settings before sending a message. Exp
 ## Time and pacing
 
 The show day changes at 06:00 local game time. The Director interprets the current action in context. A pure out-of-character (OOC) question can pause story time (`pause`). Ordinary play uses `scene`. A jump can cut directly to a later moment (`skip`) or narrate the passage (`montage`). Try **(OOC: Skip some time, narrate it.)** and look for `montage` under **Validation**. The duration depends on context unless you specify it.
+
+### Viewer-only cutaways
+
+Starting with 3.8.0, tracking starts automatically on the first new in-game turn after installation or upgrade. No preset change is needed. **Show Current State** includes `cutawayMinutes`. The Director can suggest spontaneous glimpses, looks for opportunities after 30 game minutes and prioritizes them after 60. At 90 minutes the narrator receives a direct request at the next natural break without a protected scene, production intervention or arrival. This can cause additional full reviews even for short dialogue. Ratings are independent.
+
+For example, viewers might see two less-seen residents making lunch. The player character learns nothing from the cut. Only a valid report in the selected response such as `<!-- NOC32_REPORT {"elapsedMinutes":5,"cutaway":true} -->` resets the timer at turn end. Use one combined report before NPC records. A missed report can lead to another request. The extension cannot verify the prose.
+
+### Timing reports
 
 For time jumps or deviations the narrator should add one HTML comment before any NPC records, e.g. `<!-- NOC32_REPORT {"elapsedMinutes":45} -->`. The duration covers the whole turn from its start. The active reply determines the displayed clock and the next review. The cached plan stays available for regeneration. The bar shows **Narrated** when a report is applied. Missing, malformed or duplicate reports leave the planned time in effect. The Director uses recent story prose to reconcile people and location at the next full review. A shorter reported duration can undo a scheduled rating check if the turn ends before the 120-minute threshold. The report cannot change casting decisions or NPC records.
 

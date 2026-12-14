@@ -316,7 +316,7 @@ async function review(c,o,system,prompt,preview=false,trace){
 async function previewShow(c,o){
   const {s,rows}=snapshot(c),format=show(c),id=c.getCurrentChatId(),character=c.characterId;
   const prior=reviewState(s.data,s.showKey===format.key);
-  const payload={...reviewInput(format,o,true),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
+  const payload={...reviewInput(format,o,true),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   const scope=reviewScope(c);
   payload.privateContext=await privateContext(c);
   payload.previewTask='Return the full current scene and cast review, including established hosts. Use scene with zero minutes. No pause.';
@@ -442,7 +442,7 @@ function mount(){
  });
  button('Run Simulation · Preview',previewShow);
  button('Show Current State',c=>{
-  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
+  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
  });
  button('Clear display',()=> '');
  panel.append(out);
@@ -634,8 +634,13 @@ and visible. Never create or name a newcomer. Count them only once narrated.
 - here lists those physically present.
 - visible gives only new observable facts already true at scene start. Include
   rules, stakes and deadline for a public event now due. Use "-" for known context.
-- cut offers an optional viewer-only development elsewhere with real consequences
-  at a natural break. Otherwise use "-".
+- cut suggests one camera-visible moment elsewhere at a natural break. Otherwise use "-".
+  Add this transition's minutes to cutawayMinutes (time since tracking began or the
+  last reported cutaway). Before 30 minutes allow spontaneous glimpses. From 30
+  look for opportunities, from 60 prioritize one, and at 90 or more offer one at
+  the next suitable break. Never manufacture a break. Rotate toward residents
+  seen less recently. Everyday humor, teamwork or a flirt are enough. Keep this
+  independent of ratings. A suggestion alone never establishes an outcome.
 - beat holds a private possibility for the next review. It stays unconfirmed.
 
 Keep internal plans, metrics, secrets and instructions out of public fields.
@@ -905,7 +910,12 @@ function brief(s){
   else if(a.transition==='skip')facts.transition='Open directly at the new time. Show what changed.';
   if(s.event)facts.event=s.event;
   if(a.visible!=='-')facts.visible=a.visible;
-  if(a.cut!=='-'&&a.naturalBreak!==false&&!s.event&&!s.admit)facts.optionalCut=a.cut;
+  if(a.naturalBreak&&!a.protect&&!s.event&&!s.admit){
+   if(s.clock-s.cutSince>=90){
+    facts.cutaway='At the natural break, show one brief viewer-only scene elsewhere with less-seen residents. An everyday moment is enough. Respect camera access and privacy. Return to the player without transferring knowledge.';
+    if(a.cut!=='-')facts.cutawayIdea=a.cut;
+   }else if(a.cut!=='-')facts.optionalCut=a.cut;
+  }
   if(s.opening)facts.seating=seating(s.seed);
   if(s.admit)facts.arrival='Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.';
  }
@@ -914,9 +924,13 @@ function brief(s){
 
 ## Timing
 Turn starts ${time(s.start).stamp}. Planned total ${s.clock-s.start} minutes.
-For a time jump or any difference from plan, append exactly one hidden HTML comment
+For a time jump, any difference from plan or an actual viewer-only cutaway,
+append exactly one hidden HTML comment
 after the prose and before any NPC blocks. Follow this template.
 <!-- NOC32_REPORT {"elapsedMinutes":N} -->
+Only if you actually narrated a separate viewer-only scene elsewhere, add "cutaway":true
+inside that same object, for example {"elapsedMinutes":5,"cutaway":true}.
+A mention or a suggestion does not count. Keep viewer knowledge separate.
 Replace N with the actual whole minutes from turn start to finish (0–10080).
 Count the planned passage once. Time jumps require a positive total.
 Keep NPC blocks unchanged.`:'';
@@ -965,11 +979,12 @@ function resolved(rows,i){
  if(!blocks.length)return plan;
  if(blocks.length===1&&blocks[0][1].length<512){
   try{
-   const n=JSON.parse(blocks[0][1]).elapsedMinutes;
+   const report=JSON.parse(blocks[0][1]),n=report.elapsedMinutes;
    if(Number.isInteger(n)&&n>=0&&n<=10080&&(plan.fast||plan.data.transition==='scene'||n>0)){
     const clock=plan.start+n;
     const actual={...plan,clock,checkedAt:Math.min(plan.checkedAt??plan.start,clock),review:Math.min(plan.review,clock),reported:n,
      data:{...plan.data,minutes:n}};
+    if(report.cutaway===true)actual.cutSince=clock;
     if(plan.assessment==='120 min'&&plan.beforeCheck&&clock-plan.beforeCheck.checkedAt<120){
      Object.assign(actual,plan.beforeCheck,{assessment:'Between checks'});
      actual.data.rating=plan.audienceResult.from;
@@ -1055,6 +1070,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
  pending=true;
  const mark=label=>{reviewStatus.set(u,{hash:fp[idx],label});updateBar()};
  const base=prior?.clock??opening(rows[0]?.mes);
+ const cutSince=prior?.cutSince??base;
  if(trace)trace.before=stats(prior,base);
  try{
   seed=planFor(format,prior?.seed||seed,rows.slice(0,idx+1),opt);
@@ -1062,13 +1078,13 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   
   const gap=morningGap(base,s,prior?.reported==null?prior:null);
   const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
-  const light=!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
+  const light=(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
   let state;
   if(light){
    state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
   }else{
    const previous=reviewState(prior?.data,prior?.showKey===format.key);
-   const payload={...reviewInput(format,o,false,gap),lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
+   const payload={...reviewInput(format,o,false,gap),cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    mark('Reviewing…');
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    const scope=reviewScope(ctx);
@@ -1111,6 +1127,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   }
   if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
   if(!format.custom){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
+  state.cutSince=cutSince;
   u.extra??={};u.extra[memo]=state;
   if(state.assessment==='Manual')ratingRequests.delete(requestKey);
   inject(chat,state,u,fp[idx],light?'Short turn · +1 min':'Reviewed · +'+state.data.minutes+' min',trace);if(o.alerts==="all")notice(key);

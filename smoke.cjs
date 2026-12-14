@@ -63,6 +63,8 @@ assert(!a.includes('- next =')&&!a.includes('optionalCut'));
 assert(a.includes('You own the storytelling.'));
 assert(a.includes('- visible = "glass"'));
 chat.push({mes:'Hello'});assert.equal(await run('swipe'),a);
+// An old save starts tracking at the current clock.
+delete chat[1].extra.nocDirector32.cutSince;
 chat.push({is_user:true,mes:'"Yes"'});assert((await run()).includes('02:36'));assert.equal(calls,1);
 chat.at(-1).mes='OOC: test';data.transition='pause';data.minutes=0;
 assert.match(await run(),/Meta turn/);
@@ -142,7 +144,7 @@ assert.match(cut,/T06:32"\n- day = 3/);
 assert.match(cut,/Open directly/);
 assert.equal(input.now.stamp.slice(-5),'06:30');
 // A restored chat still resolves a selected reply without a second model call.
-chat.push({mes:passage(9)});
+chat.push({mes:'Elsewhere, two residents chat. <!-- NOC32_REPORT {"elapsedMinutes":9,"cutaway":true} -->'});
 chat.splice(0,chat.length,...JSON.parse(JSON.stringify(chat)));
 const cachedCalls=calls;
 assert.match(await run('continue'),/T06:39/);
@@ -547,5 +549,36 @@ await run();
 assert.equal(meter.hidden,true);
 assert.equal(saved().assessment,'Between checks');
 delete global.document;
+// The selected reply alone confirms a cut. A suggestion or an overdue cue never does.
+chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I wait.'});
+Object.assign(data,{minutes:89,protect:false,naturalBreak:true,cut:'Two residents cook.',entry:'none',intervention:'-'});
+assert.match(await run(),/- optionalCut =/);
+assert.equal(input.cutawayMinutes,0);
+chat.push({mes:'Quiet.'},{is_user:true,mes:'"Yes"'});
+data.minutes=1;data.cut='-';
+const dueCut=await run();
+assert.equal(input.cutawayMinutes,89);
+assert.match(dueCut,/- cutaway = .*viewer-only/);
+assert.match(dueCut,/"cutaway":true/);
+assert.equal(await run('regenerate'),dueCut);
+const confirmation='Elsewhere, two residents cook. <!-- NOC32_REPORT {"elapsedMinutes":7,"cutaway":true} -->';
+chat.push({mes:confirmation},{is_user:true,mes:'I get up.'});
+assert.doesNotMatch(await run(),/- cutaway =/);
+assert.equal(input.cutawayMinutes,0);
+assert.equal(saved().cutSince,816);
+for(const reply of [passage(7),confirmation.replace('true','"true"'),confirmation+confirmation,'Quiet.']){
+ chat.at(-2).mes=reply;
+ assert.match(await run(),/- cutaway =/);
+ assert(input.cutawayMinutes>=90);
+}
+chat.push({mes:'Quiet.'},{is_user:true,mes:'I sit.'});
+data.protect=true;
+assert.doesNotMatch(await run(),/- cutaway =/);
+chat.push({mes:'Quiet.'},{is_user:true,mes:'I stand.'});
+data.protect=false;data.naturalBreak=false;
+assert.doesNotMatch(await run(),/- cutaway =/);
+chat.push({mes:'Quiet.'},{is_user:true,mes:'I leave.'});
+data.naturalBreak=true;
+assert.match(await run(),/- cutaway =/);
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});

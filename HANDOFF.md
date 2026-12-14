@@ -14,7 +14,7 @@ The repository root is the extension. Keep `manifest.json` and `index.js` here. 
 | `extra.nocDirector32` on the player message | Cached plan, clock, audience and casting state, keyed by chat fingerprint |
 | `extra.noc33Instruction` on the player message | Exact instruction, mode and fingerprint for the current turn |
 | `[NOC32_SCENE]…[/NOC32_SCENE]` | Temporary system instruction for the narrator |
-| `NOC32_REPORT` in the selected narrator reply | Optional elapsed-time correction for that reply |
+| `NOC32_REPORT` in the selected narrator reply | Optional elapsed-time correction and cutaway confirmation |
 
 `mount` and `config` manage settings. In `request`, active Chat Completion uses `generateRaw`. Fixed profiles use `ConnectionManagerRequestService.sendRequest` with the saved ID and extracted content. Never switch global profiles, store credentials or silently change providers. Routing changes apply on the next fresh review.
 
@@ -71,6 +71,10 @@ The show day rolls at 06:00 local time. Interpret player intent contextually, in
 `resolved` derives the effective clock from the selected reply without rewriting the cached plan. See the [report format](README.md#time-and-pacing). Accept a single valid report with whole minutes from turn start, capped at 10,080. Missing or invalid reports retain the plan. A shorter reply can undo a scheduled audience check through `beforeCheck`. A major-event check survives that correction. The next full review receives `previousTiming` and reconciles location, witnesses and commitments without counting the elapsed time again.
 
 `withoutReport` removes reports from temporary narrator history and Director input. Preserve the stored reply, including NPC records. The [preset generator](_PRESET/NOC32_Preset.html) separately filters complete historical scene blocks. Preserve the protected Tracker, Memory, recall and VectFox boundaries in AGENTS.md.
+
+## Viewer-only cutaways (3.8.0)
+
+`cutSince` on the plan starts at the first new turn base, including legacy chats. Only `resolved` reading a single valid selected report with boolean `cutaway:true` moves the effective baseline to the corrected end clock. The stored plan remains unchanged for swipes. Missing or inaccurate reports can cause repeats or false resets. Continue adds no second report. Reviews and previews receive `cutawayMinutes` at turn start. The model adds planned time for the 30/60 minute guidance. At 90 minutes unprotected short turns require review. `brief` requests a glimpse even without a specific idea at an eligible natural break. Protection, no break, an admission or an intervention defer it. No audience decline is required.
 
 ## Scene bar controls (3.7.0)
 
