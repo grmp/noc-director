@@ -232,12 +232,16 @@ function decisionManager(panel,get){
 // Ask only about the latest exchange. Older story beats are context, not new changes.
 const filterQuestions={
  routine:'Is the last player message just ordinary in-scene dialogue, listening, a gesture or a minor reaction that fits in one minute with the same people and place? Answer no for OOC, a time jump, a consequential choice, a commitment or scene change.',
- critical:'In the latest story reply or final player message ONLY, is there a new arrival or exit, location change, major revelation or resolution, production action, binding commitment, OOC instruction or time jump? Ongoing reactions to already known events do not count.',
+ critical:'Does the current player action request any out-of-character handling, time jump, change of location or a consequential choice, including accepting an offer or promise? An ordinary question or reaction is not a decision.',
+ movement:'Does the latest narration or current action actually change who is present or where the scene takes place? Count arrivals, departures and travel. Exclude movements within the same conversation and references to other places.',
+ stakes:'Does a consequential new fact become known, a binding decision get made or a conflict reach a decisive outcome in this exchange? Count revelations that change relationships. Exclude small talk, emotional reactions, speculation, and discussion of already established facts.',
+ production:'Does this exchange introduce, resolve or require action on a show event, rule, vote, deadline or scheduled commitment? Exclude casual mentions of possible future events.',
  boundary:'Does the latest exchange end the current scene or move to another activity, leaving a genuine opening for a production intervention or cutaway? A pause within an ongoing conversation is not a scene ending.'
 };
-function decisionState(rows){
- return JSON.stringify(rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',
-  text:withoutReport(r.mes).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim().slice(-1600)})));
+function decisionState(rows,active=false){
+ const history=rows.slice(active?-2:-4).map(r=>({speaker:r.is_user?'player':'story',
+  text:withoutReport(r.mes).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim().slice(-1600)}));
+ return JSON.stringify(active?{latestNarration:history.at(-2)?.text||'',currentPlayerAction:history.at(-1)?.text}:history);
 }
 function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows){
  if(manual)return 'Manual rating requested';
@@ -259,7 +263,7 @@ function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,
 async function filterDecision(session,rows,baseline,required){
  const scores={};
  let answer;
- try{answer=await decisionRequest(session.connection,decisionState(rows),filterQuestions,scores)}
+ try{answer=await decisionRequest(session.connection,decisionState(rows,true),filterQuestions,scores)}
  catch{answer='Unavailable (network, timeout or response format)'}
  const valid=Object.keys(filterQuestions).every(k=>Number.isFinite(scores[k]));
  let skip=false,reason=required;
@@ -267,13 +271,14 @@ async function filterDecision(session,rows,baseline,required){
   skip=baseline;
   reason='API fallback to 3.12 · '+(skip?'eligible short dialogue':'review required');
  }else if(!required){
-  if(scores.critical>=0.7)reason='Consequential exchange';
-  else if(scores.boundary>=0.7)reason='Scene boundary';
-  else if(scores.routine>=0.7&&scores.critical<=0.3&&scores.boundary<=0.3){
+  const risk=['critical','movement','stakes','production','boundary'].sort((a,b)=>scores[b]-scores[a])[0];
+  const reasons={critical:'Consequential player action or OOC',movement:'Location or attendance change',stakes:'New information or commitment',production:'Production or schedule',boundary:'Scene boundary'};
+  if(scores[risk]>=0.7)reason=reasons[risk];
+  else if(scores.routine>=0.7&&scores[risk]<=0.3){
    skip=true;reason='Routine continuation with no material change or break';
-  }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain or conflicting assessment';
+  }else reason=scores.routine<=0.3?'Non-routine turn':'Uncertain assessment · '+(scores[risk]>0.3?risk:'routine');
  }
- return {answer,reason,skip,baseline:!baseline,calls:0,input:0,output:0};
+ return {version:2,answer,reason,skip,baseline:!baseline,calls:0,input:0,output:0};
 }
 async function observeDecision(c,trace,rows){
  const session=observer;
@@ -432,7 +437,10 @@ function routeUsage(runs){
 }
 function chatUsage({rows,fp}){
  const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
- return runs.length?'Active filter · '+runs.length+' decisions in this chat\n'+routeUsage(runs):'';
+ if(!runs.length)return '';
+ const current=runs.filter(r=>r.version===2);
+ const total='Active filter · '+runs.length+(runs.length===1?' decision':' decisions')+' in this chat\n'+routeUsage(runs);
+ return current.length&&current.length<runs.length?total+'\nCurrent filter · '+current.length+' decisions\n'+routeUsage(current):total;
 }
 function decisionEntries({rows,fp,turn}){
  const entries=[];

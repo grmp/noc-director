@@ -11,6 +11,9 @@ const ctx={chat,characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,SillyTavern:{getContext:()=>ctx},console,
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
+  const exchange=JSON.parse(JSON.parse(opt.body).state);
+  assert.equal(exchange.currentPlayerAction,chat.at(-1).mes);
+  assert.equal(Object.keys(exchange).length,2);
   if(answer==='offline')throw Error('offline');
   if(answer==='limit')return {ok:false,status:429};
   return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(answer).map(([k,noul])=>[k,{type:'noul',noul}]))})};
@@ -19,7 +22,7 @@ vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{dec
 const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
-const routine={routine:.94,critical:.04,boundary:.1};
+const routine={routine:.94,critical:.04,boundary:.1,movement:.04,stakes:.1,production:.02};
 const state=()=>chat.at(-1).extra.nocDirector32;
 const last=()=>chat.at(-1).extra.nocRoutes.runs.at(-1);
 const usage=()=>env.chatUsage(env.sceneState(ctx));
@@ -68,7 +71,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
   reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);
  }
- for(const a of [{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
+ for(const a of [{...routine,movement:.88},{...routine,stakes:.86},{...routine,production:.85},{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
   reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
  }
  for(const a of ['offline','limit',{}, {...routine,critical:2}]){
