@@ -4,7 +4,7 @@ Read [AGENTS.md](AGENTS.md) first, including its documentation rule for major ch
 
 ## Entry points and compatibility
 
-The repository root is the extension. Keep `manifest.json` and `index.js` here. There is no build step. The manifest's `generate_interceptor` calls `globalThis.nocDirector32`. In `index.js`, `target` limits operation to single-character chats. The account switch remains authoritative. Explicit chat activation takes precedence over `legacy`, which checks `data.extensions.noc32.active` then the original name pattern when absent. Other cards need no marker and start inactive. Preserve the existing identifiers and accept old messages without newer fields.
+The repository root is the extension. Keep `manifest.json`, `index.js` and `style.css` here. There is no build step. The manifest's `generate_interceptor` calls `globalThis.nocDirector32`. In `index.js`, `target` limits operation to single-character chats. The account switch remains authoritative. Explicit chat activation takes precedence over `legacy`, which checks `data.extensions.noc32.active` then the original name pattern when absent. Other cards need no marker and start inactive. Preserve the existing identifiers and accept old messages without newer fields.
 
 | Location | Purpose |
 | --- | --- |
@@ -76,7 +76,9 @@ The show day rolls at 06:00 local time. Interpret player intent contextually, in
 
 `cutSince` on the plan starts at the first new turn base, including legacy chats. Only `resolved` reading a single valid selected report with boolean `cutaway:true` moves the effective baseline to the corrected end clock. The stored plan remains unchanged for swipes. Missing or inaccurate reports can cause repeats or false resets. Continue adds no second report. Reviews and previews receive `cutawayMinutes` at turn start. The model adds planned time for the 30/60 minute guidance. At 90 minutes unprotected short turns require review. `brief` requests a glimpse even without a specific idea at an eligible natural break. Protection, no break, an admission or an intervention defer it. No audience decline is required.
 
-## Scene bar controls (3.7.0)
+## Scene dashboard (3.9.0)
+
+The manifest loads `style.css` scoped to `#noc33-scene`. At container widths up to 760px the Details button reveals the panels. `refreshScene` displays the resolved turn clock, plan location and nearby text, rating trend and countdown. Scene gives unabridged text, the event target and derived rating and cutaway times. Values reflect the latest matching plan and selected timing report. No new state or model calls. Keep the inspector in `.noc-tools` with the other disclosures.
 
 - `refreshScene` toggles a session-only `ratingRequests` entry per character and chat. The next fresh review bypasses short-turn reuse. Only saving a valid Manual assessment consumes it. Manual takes label precedence over simultaneous automatic triggers. Like major checks it survives time corrections in `resolved`.
 - The shared policy asks for optional `nextEvent` with a calendar stamp matching `now.stamp` and an approximate flag. `plannedEvent` checks the date and retains the first turn start for an unchanged target. `eventProgress` uses the resolved clock, clamps at due and hides the meter without a usable target. Short turns inherit the target. A format change excludes the old target from display and review input. Older plans need no migration. Model estimates may drift. The display has no scheduling authority and never adds cues to narration.

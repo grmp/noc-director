@@ -15,7 +15,7 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 
 ## Choose a show for this chat
 
-Version 3.8.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
+Version 3.9.0 keeps the folder name and existing account preferences. Recognized NO OFF-CAMERA chats continue automatically with their original cast, openings and pairings. No card, preset or save conversion is required. Other chats start with Director off. Group chats remain unsupported.
 
 1. Open a single-character chat and go to **Extensions → Reality TV Director**. Leave the account-wide **Enable Director** switch on.
 2. In **Current chat**, check **Run Director in this chat**. Choose **NO OFF-CAMERA** (default) or **Custom**. On every card the default supplies the Mallorca dating format and adapts to the actual cast. It does not import the original profiles or their secrets.
@@ -34,7 +34,9 @@ The Director tracks time, nearby characters, offscreen activity and production d
 
 **Next major event** tracks in-game time from when the Director first identified the current target. For example, at 16:30 a fixed 18:00 ceremony shows **1 h 30 min**. **≈** marks an estimate within a known window. The bar fills as the story advances. **Due now** does not force the event. **No time yet** means the latest plan has no usable target. Older chats can show a target after the next full review. The Director may miss or revise a time.
 
-The chat bar shows the in-game day, time, rating and nearby characters. Before the first review, it shows the starting time. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
+The 3.9.0 dashboard shows the game day, clock, location, nearby characters, rating trend, event countdown and turn status. Before the first review it shows the starting time and initial rating. Include `style.css` when updating manually and reload the page.
+
+On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, minutes until the scheduled rating check and the cutaway timer. For example, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event or manual check can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
 Outside **Current chat**, settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings. If the selected model, Director profile or primary character or chat book changes while lore is loading, Director cancels the pending review before sending. Retry the turn or preview with the intended settings.
 
@@ -87,7 +89,7 @@ The simulated rating starts at 65. At the first full review after 120 game minut
 | Authenticity | 7 | 5 | 3 | 5 |
 | Humor | 5 | 3 | 7 | 5 |
 
-The scene bar shows the last measured change (📈 up, 📉 down, ➡️ steady or initial). Expand **Audience details** to inspect the trigger, game time, three channel changes and the Director’s explanation. The trend persists across ordinary turns. A major event resets the 120-minute interval. A long jump generates one assessment for the elapsed story. Older custom rating intervals no longer apply.
+The scene bar shows the last measured change (↑ up, ↓ down, → steady or Initial). Expand **Audience details** to inspect the trigger, game time, three channel changes and the Director’s explanation. The trend persists across ordinary turns. A major event resets the 120-minute interval. A long jump generates one assessment for the elapsed story. Older custom rating intervals no longer apply.
 
 The Director judges whether a new event changes the stakes. A public partner switch, a consequential reveal or a pivotal first connection can qualify. Rumors and repeated reactions alone should not. The next review receives the measured changes so production can follow a developing relationship or address the fallout of a viral moment.
 

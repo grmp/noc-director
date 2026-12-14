@@ -141,7 +141,8 @@ function renderInspector(bar){
   pane=document.createElement('details');
   pane.id='noc-inspector';
   pane.innerHTML='<summary style="cursor:pointer">Turn Inspector</summary><div style="max-height:34vh;overflow:auto;user-select:text"><select aria-label="Recorded turns"></select><pre style="white-space:pre-wrap"></pre></div>';
-  bar.append(pane);
+  pane.setAttribute('name','noc-scene-panel');
+  bar.querySelector('.noc-tools').append(pane);
   pane.ontoggle=()=>{if(pane.open)renderInspector(bar)};
  }
  if(!pane.open)return;
@@ -243,12 +244,12 @@ function eventProgress(bar,state){
  const meter=bar.querySelector('progress'),label=bar.querySelector('.noc-countdown');
  const event=state?.data.nextEvent;
  meter.hidden=!event;
- if(!event){label.textContent='Next major event · No time yet';return}
+ if(!event){label.textContent='No time yet';return}
  const left=Math.max(0,event.at-state.clock);
  meter.max=Math.max(1,event.at-event.since);
  meter.value=Math.max(0,meter.max-left);
  const duration=(left>=60?Math.floor(left/60)+' h ':'')+left%60+' min';
- label.textContent='Next major event · '+(event.approximate?'≈ ':'')+(left?duration:'Due now');
+ label.textContent=(event.approximate?'≈ ':'')+(left?duration:'Due now');
 }
 function refreshScene(){
  if(typeof document==='undefined')return;
@@ -260,16 +261,25 @@ function refreshScene(){
  if(!bar){
   bar=document.createElement('section');
   bar.id='noc33-scene';
-  bar.style.cssText='flex:none;padding:6px 12px;font-size:.9em;border-bottom:1px solid currentColor;overflow-wrap:anywhere';
-  bar.innerHTML='<div aria-live="polite"></div><details><summary style="cursor:pointer">Last Director instruction</summary><pre style="white-space:pre-wrap;overflow:auto;max-height:24vh;user-select:text"></pre></details>';
-  const details=document.createElement('details');
-  details.innerHTML='<summary style="cursor:pointer">Audience details · spoilers</summary><div style="white-space:pre-wrap;overflow-wrap:anywhere"></div>';
-  details.id='noc-audience';
-  bar.insertBefore(details,bar.lastElementChild);
-  const actions=document.createElement('div');
-  actions.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap';
-  actions.innerHTML='<button type="button" class="menu_button" style="width:auto"></button><label><span class="noc-countdown"></span> <progress style="width:7em;vertical-align:middle"></progress></label>';
-  actions.querySelector('button').onclick=()=>{
+  bar.setAttribute('aria-label','Show dashboard');
+  bar.innerHTML=`
+   <div class="noc-metrics">
+    <div><small class="noc-day"></small><strong class="noc-clock"></strong></div>
+    <div><strong class="noc-location"></strong><span class="noc-people"></span></div>
+    <div><small>Rating</small><strong class="noc-score"></strong> <span class="noc-trend"></span></div>
+    <div><small>Next major event</small><strong class="noc-countdown"></strong><progress aria-label="Time to next major event"></progress></div>
+   </div>
+   <div class="noc-tools">
+    <span class="noc-status" role="status"></span>
+    <button type="button"></button>
+    <button type="button" class="noc-more" aria-expanded="false">Details</button>
+    <details name="noc-scene-panel"><summary>Scene</summary><div class="noc-scene-info"></div></details>
+    <details name="noc-scene-panel" id="noc-audience"><summary>Audience details · spoilers</summary><div></div></details>
+    <details name="noc-scene-panel"><summary>Last Director instruction</summary><pre></pre></details>
+   </div>`;
+  const more=bar.querySelector('.noc-more');
+  more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+  bar.querySelector('button').onclick=()=>{
    const ctx=SillyTavern.getContext();
    if(!target(ctx)||pending)return;
    const key=ratingKey(ctx);
@@ -277,18 +287,38 @@ function refreshScene(){
    else ratingRequests.add(key);
    refreshScene();
   };
-  bar.insertBefore(actions,details);
   chat.before(bar);
  }
  const button=bar.querySelector('button');
  button.disabled=pending||!c.getCurrentChatId();
- button.textContent=ratingRequests.has(ratingKey(c))?'Rating queued · Cancel':'Recalculate rating next turn';
+ const queued=ratingRequests.has(ratingKey(c));
+ button.dataset.queued=String(queued);
+ button.textContent=queued?'Rating queued · Cancel':'Recalculate rating next turn';
  renderInspector(bar);
  const {rows,s:state,instruction,status}=sceneState(c);
  const clock=state?.clock??opening(rows[0]?.mes);
- eventProgress(bar,state?.showKey===show(c).key?state:null);
+ const activePlan=state?.showKey===show(c).key?state:null;
+ eventProgress(bar,activePlan);
  const t=time(clock),here=state?.data?.here;
- bar.firstElementChild.textContent='Day '+t.day+' · '+t.stamp.slice(11)+' · '+ratingLabel(state)+' · Nearby: '+(here==='-'?'Nobody':here||'Unknown')+' · ' +status;
+ const place=state?.data.place,location=place&&place!=='-'?place:'Location unknown';
+ const nearby=here==='-'?'Nobody':here||'Unknown';
+ const delta=state?.audienceResult?.delta;
+ const set=(key,value)=>{const el=bar.querySelector('.noc-'+key);el.textContent=value;return el};
+ set('day','Day '+t.day);
+ set('clock',t.stamp.slice(11));
+ set('location',location).title=location;
+ set('people','Nearby · '+nearby).title=nearby;
+ set('score',(state?.data.rating??65)+'/100');
+ set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady').dataset.down=String(delta<0);
+ set('status',status);
+ const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
+ const targetTime=activePlan?.data.nextEvent;
+ const targetLabel=targetTime?('Day '+time(targetTime.at).day+' · '+(targetTime.approximate?'≈ ':'')+time(targetTime.at).stamp.slice(11)):'No time yet';
+ set('scene-info',[
+  'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,
+  'Scheduled rating check · '+(check?check+' min remaining':'Due'),
+  'Cutaway timer · '+(state?.cutSince==null?'Not started':(clock-state.cutSince)+' min')
+ ].join('\n'));
  bar.querySelector('#noc-audience div').textContent=ratingDetails(state);
  bar.querySelector('pre').textContent=instruction||'No recorded instruction for this turn.';
 }

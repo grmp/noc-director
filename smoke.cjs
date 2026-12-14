@@ -515,17 +515,23 @@ assert.deepEqual(saved().data.cast.find(m=>m.name===host.name),{...host,lastKnow
 // Exercise the scene controls with a small DOM stand-in and mocked reviews.
 let sceneBar;
 const elements={};
-const select=k=>elements[k]??={};
+const select=k=>elements[k]??={dataset:{}};
 global.document={
  querySelector:()=>({before:b=>sceneBar=b}),getElementById:()=>sceneBar,
- createElement:()=>({style:{},firstElementChild:{},insertBefore(){},querySelector:select})
+ createElement:()=>({style:{},setAttribute(){},querySelector:select})
 };
 chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I arrive.'});
 Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(80),
  nextEvent:{stamp:'2025-07-12T14:00',approximate:true}});
 await run();
 const recalc=select('button'),meter=select('progress'),countdown=select('.noc-countdown');
-assert.equal(countdown.textContent,'Next major event · ≈ 1 h 50 min');
+assert.equal(countdown.textContent,'≈ 1 h 50 min');
+assert.equal(select('.noc-clock').textContent,'12:10');
+assert.equal(select('.noc-day').textContent,'Day 1');
+assert.equal(select('.noc-location').textContent,data.place);
+assert.equal(select('.noc-people').textContent,'Nearby · '+data.here);
+assert.match(select('.noc-scene-info').textContent,/Day 1 · ≈ 14:00/);
+assert.match(select('.noc-scene-info').textContent,/110 min remaining/);
 assert.equal(meter.value,10);assert.equal(meter.max,120);
 recalc.onclick();assert.match(recalc.textContent,/queued/);
 await run('regenerate');assert.match(recalc.textContent,/queued/);
@@ -537,11 +543,15 @@ assert(!(await run()).includes('14:00'));
 assert.equal(saved().assessment,'Manual');
 assert.equal(saved().data.rating,80);
 assert.equal(meter.value,20);
-assert.equal(countdown.textContent,'Next major event · 1 h 40 min');
+assert.equal(countdown.textContent,'1 h 40 min');
 assert.match(recalc.textContent,/Recalculate/);
 chat.push({mes:'Quiet. <!-- NOC32_REPORT {"elapsedMinutes":5} -->'});
 await run('continue');
 assert.equal(meter.value,15);
+assert.equal(select('.noc-score').textContent,'80/100');
+assert.equal(select('.noc-trend').textContent,'↑ +15');
+assert.match(select('.noc-scene-info').textContent,/Cutaway timer · 15 min/);
+assert.match(select('.noc-scene-info').textContent,/120 min remaining/);
 assert.match(select('#noc-audience div').textContent,/Manual · Day 1 · 12:15/);
 data.nextEvent.stamp='2025-02-31T14:00';
 chat.push({is_user:true,mes:'I sit.'});
