@@ -133,7 +133,7 @@ async function check(){
   calls++;assert.equal(url,'https://api.typesafe.ai/v1/systemone');
   assert.equal(opt.headers.authorization,'Bearer dummy-secret');
   assert.equal(JSON.parse(opt.body).model,'jev-latest');
-  return Response.json({answers:{test:{type:'noul',noul:1}}});
+  return Response.json({model:'jev-1.14.0',answers:{test:{type:'noul',noul:1}},usage:{input_tokens:25,output_tokens:4}});
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{
@@ -142,7 +142,10 @@ async function check(){
   const pre=await fetch(path,{method:'OPTIONS',headers:{origin}});
   assert.equal(pre.status,204);assert.equal(pre.headers.get('access-control-allow-origin'),origin);
   env.fetch=(url,opt)=>fetch(url,{...opt,headers:{...opt.headers,origin}});
-  assert.equal(await env.decisionRequest(env.decisionConnection(path,'dummy-secret','jev-latest'),'test',{test:'test'}),'test 100%');
+  const metrics={};
+  assert.equal(await env.decisionRequest(env.decisionConnection(path,'dummy-secret','jev-latest'),'test',{test:'test'},metrics),'test 100%');
+  assert.equal(metrics.model,'jev-1.14.0');
+  assert.equal(metrics.input,25);assert.equal(metrics.output,4);assert(metrics.reported);
   assert.equal(calls,1);
  }finally{server.close()}
  console.log('PASS. Decision settings, interceptor and loopback bridge with mocked upstream.');

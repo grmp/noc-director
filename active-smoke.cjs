@@ -8,24 +8,37 @@ const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{descri
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
   payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(data);
  }};
-const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,SillyTavern:{getContext:()=>ctx},console,
+const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,DOMException,SillyTavern:{getContext:()=>ctx},console,
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
-  const exchange=JSON.parse(JSON.parse(opt.body).state);
-  assert(JSON.parse(opt.body).questions.movement.criteria.false.includes('Background'));
-  assert.equal(exchange.currentPlayerAction,chat.at(-1).mes);
+  const request=JSON.parse(opt.body),previous=typeof request.state==='string';
+  const exchange=previous?JSON.parse(request.state):request.state;
+  if(previous){
+   assert(request.questions.movement.criteria.false.includes('Background'));
+   assert(request.questions.critical.instructions.includes('only to resolve references'));
+  }else{
+   assert.equal(exchange.priorScene.location,'bar');
+   assert.equal(exchange.priorScene.present,'Sam');
+   assert.equal(exchange.priorScene.visibleActivity,'glass');
+   assert.equal(exchange.priorScene.clock.day,1);
+   assert(Object.values(request.questions).every(q=>q.criteria.true&&q.criteria.false&&q.type==='noul'));
+  }
+  assert(chat.some(r=>r.is_user&&r.mes===exchange.currentPlayerAction));
   assert.equal(exchange.earlierContext.length,2);
   assert(chat.some(r=>r.is_user&&r.mes===exchange.earlierContext.at(-1).text));
-  assert(JSON.parse(opt.body).questions.critical.instructions.includes('only to resolve references'));
   if(answer==='offline')throw Error('offline');
   if(answer==='limit')return {ok:false,status:429};
-  return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(answer).map(([k,noul])=>[k,{type:'noul',noul}]))})};
+  if(answer==='timeout')throw new DOMException('timeout','TimeoutError');
+  if(answer==='json')return {ok:true,json:async()=>{throw new SyntaxError('invalid')}};
+  const scores=previous?{routine:.94,critical:.04,boundary:.1,movement:.04,ordinary:.93}:answer;
+  return {ok:true,json:async()=>({usage:{input_tokens:100,output_tokens:20},
+   answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
 const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
-const routine={routine:.94,critical:.04,boundary:.1,movement:.04,ordinary:.93};
+const routine=Object.fromEntries(Object.keys(env.filterJudgments).map(key=>[key,key==='routine'?.94:.04]));
 const state=()=>chat.at(-1).extra.nocDirector32;
 const last=()=>chat.at(-1).extra.nocRoutes.runs.at(-1);
 const usage=()=>env.chatUsage(env.sceneState(ctx));
@@ -38,7 +51,7 @@ async function run(type='normal'){
 async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'){
  answer=a;chat.push({mes:reply},{is_user:true,mes});
  const before=calls,q=questions;
- await run();assert.equal(questions,q+1);assert.equal(calls-before,last().calls);
+ await run();assert.equal(questions,q+Number(!!last().jev.sent));assert.equal(calls-before,last().calls);
  assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Active filter/);
 }
 (async()=>{
@@ -52,6 +65,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.match(env.requiredReview(null,null,0,0,env.config(ctx)),/Every/);
  mode.value='active';mode.onchange();
  assert.equal(env.config({...ctx,getCurrentChatId:()=> 'different'}).interval,'always');
+ delete settings.interval;
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
@@ -67,8 +81,10 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(JSON.stringify(chat),unchanged);
  assert.equal(calls,2);
  assert.equal(payload.history.length,7);
+ assert.match(comparison,/3.14.1 replay[\s\S]*Current replay/);
+ assert.match(usage(),/provider-reported/);
  assert.equal(payload.history[0].text,'I arrive.');
- await next({...routine,critical:.91});
+ await next({...routine,commitment:.91});
  assert.equal(payload.history.length,4);
  assert(last().input<last().originalInput);
  assert.equal(payload.privateContext.card.description,'PRIVATE CARD');
@@ -90,21 +106,24 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
   ['history',()=>settings.history=2,/history/],
  ];
  for(const [name,change,reason] of guards){
-  reset();change(state());await next();assert.equal(last().calls,1,name);assert.match(last().reason,reason);
+  reset();change(state());await next();assert.equal(last().calls,1,name);assert.match(last().reason,reason);assert(!last().jev.sent,name);
   delete settings.interval;delete settings.history;
  }
  for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
-  reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);
+  reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);assert(!last().jev.sent);
  }
- for(const a of [{...routine,movement:.88},{...routine,ordinary:.14},{...routine,ordinary:.55},{...routine,critical:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,critical:.48}]){
+ reset();await next(routine,'Fine','t'.repeat(3201));assert(!last().jev.sent);assert.match(last().reason,/context limit/);
+ for(const a of [{...routine,location:.88},{...routine,relationship:.55},{...routine,ooc:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,conflict:.48}]){
   reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
  }
- for(const a of ['offline','limit',{}, {...routine,critical:2}]){
+ for(const a of ['offline','limit','timeout','json',{}, {...routine,ooc:2}]){
   reset();await next(a,'Yes','We talk.');assert(state().fast);assert.match(last().reason,/fallback/);
   assert.match(usage(),/0 avoided/);
   reset();await next(a);assert(!state().fast);assert.match(last().reason,/fallback/);
  }
- reset();failed=true;await next({...routine,critical:1});assert(last().error);assert.equal(last().calls,1);
+ reset();settings.interval='always';await next('offline','Yes','We talk.');
+ assert(!state().fast);assert.match(last().reason,/Every turn/);delete settings.interval;
+ reset();failed=true;await next({...routine,commitment:1});assert(last().error);assert.equal(last().calls,1);
  failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
  chat[1].mes='changed';assert.equal(usage(),'');
  console.log('PASS. Active routing, continuity, uncertainty, API failure, cache and accounting (mocked).');

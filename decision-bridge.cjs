@@ -23,9 +23,9 @@ function bridge(origin,send=fetch){
     signal:AbortSignal.timeout(13000),redirect:'error'
    });
    if(!reply.ok)return finish(reply.status);
-   const {answers}=await reply.json();
+   const {answers,usage,model}=await reply.json();
    res.setHeader('Content-Type','application/json');
-   res.end(JSON.stringify({answers}));
+   res.end(JSON.stringify({answers,usage,model}));
   }catch{finish(502)}
  });
 }
