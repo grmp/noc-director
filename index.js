@@ -975,9 +975,9 @@ async function review(c,o,system,prompt,preview=false,trace){
 async function previewShow(c,o){
   const {s,rows}=snapshot(c),format=show(c),id=c.getCurrentChatId(),character=c.characterId;
   const prior=reviewState(s.data,s.showKey===format.key);
-  const payload={...reviewInput(format,o,true),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   const scope=reviewScope(c);
-  payload.privateContext=await privateContext(c);
+  const background=await privateContext(c);
+  const payload={privateContext:background,...reviewInput(format,o,true),plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   payload.previewTask='Return the full current scene and cast review, including established hosts. Use scene with zero minutes. No pause.';
   const current=SillyTavern.getContext();
   if(current.getCurrentChatId()!==id||current.characterId!==character||!target(current)||show(current).key!==format.key)throw problem('Chat or show changed.');
@@ -1963,18 +1963,18 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   // Size the same local input even for an avoided request. Never send it to Jev.
   if(!light||route?.baseline){
    previous=reviewState(prior?.data,prior?.showKey===format.key);
-   const payload={...reviewInput(format,o,false,gap),cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),plan:seed,prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    if(!light)mark('Reviewing…');
-   if(prior?.correction)payload.previousClockCorrection={from:time(prior.correction.from),to:time(prior.start)};
-   if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
-   const scope=reviewScope(ctx);
-   payload.privateContext=await privateContext(ctx);
+   // Stable blocks lead the serialized payload so prompt caching can reuse the shared prefix.
+   const scope=reviewScope(ctx),background=await privateContext(ctx);
    if(!fresh()||!config(SillyTavern.getContext()).enabled){abort(true);return}
    if(scope!==reviewScope(SillyTavern.getContext())||active&&(observer!==session||manual!==ratingRequests.has(requestKey))){
     const message='Lorebook or connection changed. Retry the turn.';
     if(trace)trace.error=message;
     mark(message);globalThis.toastr?.warning(message);abort(true);return;
    }
+   const payload={privateContext:background,...reviewInput(format,o,false,gap),plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
+   if(prior?.correction)payload.previousClockCorrection={from:time(prior.correction.from),to:time(prior.start)};
+   if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    prompt=encode(payload);
    if(route){
     route.originalInput=Math.ceil((policy.length+prompt.length)/4);
