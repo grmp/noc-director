@@ -766,7 +766,7 @@ function decisionEntries({rows,fp,turn}){
     actual.invalidReport?'invalid report, plan retained':'no timing report'));
    lines.push('Rating · '+(actual.data.rating??'—')+' · '+(actual.assessment||'no assessment recorded')+
     (actual.assessment!==plan.assessment?' · scheduled check reversed after timing correction':''));
-   if(['Manual','Major event','120 min'].includes(actual.assessment)&&actual.audienceResult){
+   if(['Manual','Major event','120 min','Strong shift'].includes(actual.assessment)&&actual.audienceResult){
     const rating=actual.audienceResult;
     lines.push('Measured · '+rating.from+' → '+actual.data.rating+(rating.reason&&rating.reason!=='-'?' · '+rating.reason:''));
    }
@@ -1269,7 +1269,8 @@ attention separately from support, fatigue and credibility.
 
 Estimate all three channels on every non-paused review. The extension starts at 65
 and calculates ratings after 120 cumulative minutes since the last check, on request, or on a
-major event. Set majorResolution true only for a new observable change in stakes,
+major event. A fresh estimate whose combined score differs from the current rating by
+five points or more applies immediately as a strong shift. Set majorResolution true only for a new observable change in stakes,
 such as a decisive result, a public commitment, a consequential discovery or an exit. Exclude plans, rumors,
 replays and continued reactions to the same event.
 
@@ -1649,6 +1650,8 @@ const audienceWeights={
  show:  [16,21,14,17,18, 6,5,3],
  social:[29, 8,12,18, 5,18,3,7],
 };
+// Fresh estimates at least this far from the committed rating apply immediately.
+const audienceShift=5;
 function scoreAudience(raw){
  const channels={},scores={};
  let sum=0;
@@ -1670,7 +1673,7 @@ function ratingLabel(state){
 }
 function ratingDetails(state){
  const result=state?.audienceResult;
- if(!result)return 'Waiting for the first assessment · every 120 game minutes or at a major event.';
+ if(!result)return 'Waiting for the first assessment · every 120 game minutes, on request, at a major event or after a strong shift.';
  const at=time(state.checkedAt),c=state.breakdown.channels;
  const channel=key=>c[key]+' ('+(result.changes[key]>0?'+':'')+result.changes[key]+')';
  return [result.trigger+' · Day '+at.day+' · '+at.stamp.slice(11),
@@ -1679,23 +1682,27 @@ function ratingDetails(state){
 }
 function rate(data,prior,base,clock,manual=false){
  const last=prior?.checkedAt??base;
- const due=manual||data.majorResolution||clock-last>=120;
+ const held=prior?.data.rating??65;
  const sample=data.audience;
  delete data.audience;
- data.rating=prior?.data.rating??65;
- if(!sample||!due)return {audienceResult:prior?.audienceResult,checkedAt:last,breakdown:prior?.breakdown??null,
+ data.rating=held;
+ const scheduled=clock-last>=120;
+ const shift=!!sample&&Math.abs(sample.total-held)>=audienceShift;
+ if(!sample||!(manual||data.majorResolution||scheduled||shift))return {audienceResult:prior?.audienceResult,checkedAt:last,breakdown:prior?.breakdown??null,
    assessment:!sample?'Invalid scores · rating held':'Between checks'};
  const from=data.rating;
  data.rating=sample.total;
- const trigger=manual?'Manual':data.majorResolution?'Major event':'120 min';
+ const trigger=manual?'Manual':data.majorResolution?'Major event':scheduled?'120 min':'Strong shift';
  const changes={};
  for(const [key,value] of Object.entries(sample.channels)){
   changes[key]=Math.round(100*(value-(prior?.breakdown?.channels?.[key]??from)))/100;
  }
  const audienceResult={from,delta:data.rating-from,changes,trigger,reason:data.media};
- // A selected swipe may shorten the plan below the scheduled check.
- const beforeCheck=manual||data.majorResolution?null:{checkedAt:last,breakdown:prior?.breakdown??null,
-  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded};
+ // A selected swipe may shorten the plan below the scheduled check, so only a
+ // clock-scheduled commit keeps a restore point. A measured shift reflects the
+ // reviewed scene, not the plan clock, and survives that correction.
+ const beforeCheck=scheduled&&!manual&&!data.majorResolution?{checkedAt:last,breakdown:prior?.breakdown??null,
+  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded}:null;
  return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
 // A decline can wait for a scene boundary. Spend it once, even across short turns.

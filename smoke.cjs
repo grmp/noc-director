@@ -203,23 +203,34 @@ const {ratingLabel,ratingDetails}=vm.runInNewContext(code.slice(code.indexOf('fu
 assert.equal(ratingLabel(null),'Rating 65/100 ➡️');
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 const oldCheck=saved().checkedAt;
-await assess(scores(90),119);
+// Small shifts stay held between checks, regardless of an invented total.
+await assess(scores(60),10);
 assert.equal(saved().data.rating,57);
 assert.equal(saved().checkedAt,oldCheck);
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 assert.equal(input.lastAudienceResult.delta,-4);
-await assess(scores(90),1);
+// A strong measured shift commits before the interval ends and restarts the interval.
+await assess(scores(90),20);
 assert.equal(saved().data.rating,90);
-assert.equal(saved().checkedAt,oldCheck+120);
+assert.match(saved().assessment,/Strong shift/);
+assert.equal(saved().checkedAt,oldCheck+30);
 assert.equal(ratingLabel(saved()),'Rating 90/100 📈 (+33)');
-assert.match(ratingDetails(saved()),/120 min.*\n.*Live 90 .\+33/);
-await assess(scores(90),1,true);
-assert.equal(ratingLabel(saved()),'Rating 90/100 ➡️');
-assert.equal(saved().checkedAt,oldCheck+121);
-assert.match(ratingDetails(saved()),/Major event/);
-await assess(scores(10),119);
+assert.match(ratingDetails(saved()),/Strong shift.*\n.*Live 90 .\+33/);
+// The scheduled 120-minute check still applies to small shifts.
+await assess(scores(86),119);
 assert.equal(saved().data.rating,90);
-assert.equal(saved().checkedAt,oldCheck+121);
+assert.equal(saved().checkedAt,oldCheck+30);
+await assess(scores(86),1);
+assert.equal(saved().data.rating,86);
+assert.equal(saved().checkedAt,oldCheck+150);
+assert.match(ratingDetails(saved()),/120 min.*\n.*Live 86 .-4/);
+await assess(scores(90),1,true);
+assert.equal(ratingLabel(saved()),'Rating 90/100 📈 (+4)');
+assert.equal(saved().checkedAt,oldCheck+151);
+assert.match(ratingDetails(saved()),/Major event/);
+await assess(scores(94),119);
+assert.equal(saved().data.rating,90);
+assert.equal(saved().checkedAt,oldCheck+151);
 for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
  const a=scores(0);
  for(const values of Object.values(a))values[i]=100;
@@ -242,7 +253,7 @@ assert.equal(saved().data.rating,100);
 await assess(scores(50),120);
 assert.equal(saved().data.rating,50);
 chat.push({mes:passage(100)},{is_user:true,mes:'I wait.'});
-data.minutes=19;data.audience=scores(40);
+data.minutes=19;data.audience=scores(97);
 await run();
 assert.equal(saved().data.rating,100);
 assert.equal(ratingLabel(saved()),'Rating 100/100 📈 (+95)');
@@ -543,7 +554,7 @@ global.document={
  createElement:()=>({style:{},setAttribute(){},querySelector:select})
 };
 chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I arrive.'});
-Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(80),
+Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(69),
  nextEvent:{stamp:'2025-07-12T14:00',approximate:true}});
 await run();
 const recalc=select('.noc-recalc'),meter=select('progress'),countdown=select('.noc-countdown');
@@ -566,15 +577,15 @@ chat.push({mes:'Quiet.'},{is_user:true,mes:'"Yes"'});
 data.nextEvent.approximate=false;
 assert(!(await run()).includes('14:00'));
 assert.equal(saved().assessment,'Manual');
-assert.equal(saved().data.rating,80);
+assert.equal(saved().data.rating,69);
 assert.equal(meter.value,20);
 assert.equal(countdown.textContent,'1 h 40 min');
 assert.match(recalc.textContent,/Recalculate/);
 chat.push({mes:'Quiet. <!-- NOC32_REPORT {"elapsedMinutes":5} -->'});
 await run('continue');
 assert.equal(meter.value,15);
-assert.equal(select('.noc-score').textContent,'80/100');
-assert.equal(select('.noc-trend').textContent,'↑ +15');
+assert.equal(select('.noc-score').textContent,'69/100');
+assert.equal(select('.noc-trend').textContent,'↑ +4');
 assert.match(select('.noc-scene-info').textContent,/Cutaway timer · 15 min/);
 assert.match(select('.noc-scene-info').textContent,/120 min remaining/);
 assert.match(select('#noc-audience div').textContent,/Manual · Day 1 · 12:15/);
