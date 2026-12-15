@@ -88,6 +88,10 @@ async function check(){
  idle.rows.length=1;
  assert.match(env.decisionEntries(idle)[0].body,/Review failed/);
  assert.equal(JSON.stringify(chat),JSON.stringify(savedRows));
+ const beforeOoc=sent.length;
+ chat.push({is_user:true,mes:'((Keep the dialogue short.))'});
+ await turn();assert.equal(sent.length,beforeOoc);assert(chat.at(-1).extra.nocDirector32);
+ chat.pop();
  env.document={getElementById:()=>null};env.resetTraces();delete env.document;
  assert.equal(enabled.value,'off');
  enabled.value='observe';enabled.onchange();endpoint.oninput();assert.equal(key.value,'');assert.equal(enabled.value,'off');

@@ -3,7 +3,7 @@ const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
 let calls=0,questions=0,answer,failed=false,payload;
-let timing,revision;
+let timing,revision,checked;
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
@@ -15,10 +15,11 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
   const exchange=previous?JSON.parse(request.state):request.state;
   if(request.questions.duration){
-   assert.deepEqual(Object.keys(request.questions),['duration','rest','schedule']);
+   checked=exchange;
+   assert.deepEqual(Object.keys(request.questions),['clockCorrection','elapsedTime','eventContinuity','instructionCompliance','duration','rest','schedule']);
    assert(!opt.body.includes('HIDDEN'));
    assert.equal(exchange.proposal.minutes,data.minutes);
-   assert.equal(exchange.proposal.transition,data.transition);
+   assert.equal(exchange.proposal.transition,exchange.proposal.clarify?'pause':data.transition);
    if(timing==='offline')throw Error('offline');
    return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(timing).map(([k,noul])=>[k,{type:'noul',noul}]))})};
   }
@@ -136,7 +137,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  reset();failed=true;await next({...routine,commitment:1});assert(last().error);assert.equal(last().calls,1);
  failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
  reset();
- const pass={duration:.95,rest:.92,schedule:.9};
+ const pass={clockCorrection:.95,elapsedTime:.91,eventContinuity:.96,instructionCompliance:.9,duration:.95,rest:.92,schedule:.9};
  timing={...pass,rest:.21,schedule:.58};
  // 20:36 to 04:10 with an unsupported night challenge.
  Object.assign(data,{transition:'skip',minutes:454,nextEvent:{title:'Game',stamp:'2025-07-13T04:20'}});
@@ -162,6 +163,107 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  reset();data.minutes=1;data.nextEvent={title:'Breakfast',stamp:'2025-07-13T09:30'};timing=pass;
  state().data.naturalBreak=true;
  await next(routine,'What is on tomorrow?');assert(!last().jev.sent);assert.equal(last().timing.status,'Passed');
+ // Clock repair must reach Director even when the ordinary routing score would allow reuse.
+ const repair=(time,only=true,dayOffset=0)=>({time,only,dayOffset});
+ const clock=()=>env.sceneState(ctx).s;
+ const log=()=>env.decisionEntries(env.sceneState(ctx))[0].body;
+ const morning=()=>{
+  reset();timing=pass;
+  const prior=state(),base=2*1440+313;
+  Object.assign(prior,{start:base-1,clock:base,review:base-17,checkedAt:base-106,cutSince:base-52,
+   used:[1],cancelled:[2],declineFrom:73});
+  prior.data.nextEvent={title:'Relay',stamp:'2025-07-14T05:28',at:base+15,since:base-5,basis:'relative',approximate:false};
+  Object.assign(data,{minutes:0,transition:'scene',clockCorrection:repair('10:00'),nextEvent:null});
+ };
+ morning();
+ const previous=structuredClone(state());
+ Object.assign(data,{entry:'cancel',naturalBreak:true,majorResolution:true,intervention:'New game'});
+ env.ratingRequests.add(env.ratingKey(ctx));
+ await next(routine,'(OOC: Correct time. It is more like 10:00)','Still here.');
+ assert(!last().jev.sent);assert.equal(last().calls,1);
+ assert.equal(checked.proposal.correctedStart.day,3);assert.equal(checked.proposal.nextEvent.when,'2025-07-14T10:15');
+ assert.equal(state().clock,3480);assert.equal(state().start,3480);
+ assert.equal(state().clock-state().checkedAt,106);assert.equal(state().clock-state().review,17);
+ assert.equal(state().clock-state().cutSince,52);assert.equal(state().data.nextEvent.at-state().data.nextEvent.since,20);
+ assert.equal(state().declineFrom,73);assert(!state().event&&!state().admit);
+ assert.deepEqual(state().cancelled,[2]);assert.deepEqual(state().used,[1]);
+ assert(env.ratingRequests.delete(env.ratingKey(ctx)));assert.deepEqual(chat[1].extra.nocDirector32,previous);
+ assert.match(log(),/Day 2 .*05:13 → Day 3 .*10:00/);assert.match(log(),/relative .*05:28 → .*10:15/);
+ assert.match(chat.at(-1).extra.noc33Instruction.text,/OOC only/);
+ const savedCounts=[calls,questions];
+ chat.push({mes:'OK <!-- NOC32_REPORT {"elapsedMinutes":287,"cutaway":true} -->'});
+ chat.splice(0,chat.length,...JSON.parse(JSON.stringify(chat)));
+ await run('continue');assert.equal(clock().clock,3480);assert.equal(clock().cutSince,3428);
+ await run('swipe');await run('regenerate');assert.deepEqual([calls,questions],savedCounts);
+ Object.assign(data,{entry:'none',naturalBreak:false,majorResolution:false,intervention:'-'});
+ morning();delete data.clockCorrection;
+ revision={...data,minutes:2,clockCorrection:repair('10:00',false)};
+ await next(routine,'x'.repeat(2700)+' (OOC: Correct time. It is more like 10:00) '+'y'.repeat(2700),'Still here.');
+ assert.match(checked.currentPlayerAction,/10:00/);assert.match(payload.history.at(-1).text,/10:00/);
+ assert.equal(last().calls,2);assert.equal(state().clock,3482);assert.equal(state().data.nextEvent.at-state().clock,13);
+ assert.equal(state().clock-state().checkedAt,108);assert.equal(state().clock-state().cutSince,54);
+ assert.match(chat.at(-1).extra.noc33Instruction.text,/Turn starts .*T10:00. Planned total 2/);
+ chat.push({mes:'OK <!-- NOC32_REPORT {"elapsedMinutes":0} -->'});assert.equal(clock().clock,3480);
+ chat.at(-1).mes='OK <!-- NOC32_REPORT {"elapsedMinutes":289} -->';assert.equal(clock().clock,3482);
+ chat.at(-1).mes='OK <!-- NOC32_REPORT {"elapsedMinutes":4} -->';assert.equal(clock().clock,3484);
+ morning();timing={...pass,clockCorrection:.69};revision={...data};delete data.clockCorrection;data.transition='pause';
+ await next(routine,'((It should be around ten by now.))','Still here.');
+ assert.equal(state().clock,3480);assert.equal(last().calls,2);assert.equal(checked.proposal.transition,'pause');
+ morning();timing='offline';
+ await next(routine,'[OOC: Stelle die Uhr auf 10:00]','Still here.');
+ assert.equal(state().clock,3480);assert.match(last().timing.status,/Unavailable/);
+ morning();delete data.clockCorrection;data.transition='pause';
+ await next(routine,'(OOC: What time is it?)','Still here.');
+ assert(!state());assert.equal(last().calls,1);assert(last().timing.sent);assert.equal(clock().clock,3193);
+ morning();revision={...data};
+ await next(routine,'(OOC: Set the clock to 10:00 or 11:00)','Still here.');
+ assert(!state());assert.equal(clock().clock,3193);assert.match(log(),/clarification/);
+ morning();data.clockCorrection=repair('10:00',true,1);revision={...data};
+ await next(routine,'(OOC: Set the clock to 10:00)','Still here.');
+ assert(!state());assert.equal(clock().clock,3193);assert.match(log(),/clarification/);
+ for(const [from,target,offset,day] of [[1440+840,'16:00',0,2],[1440+1380,'02:00',1,2],
+  [1440+1380,'08:00',1,3],[2880+480,'05:00',0,2],[2880+359,'06:00',0,3],
+  [2880+360,'05:59',0,2],[1440+1439,'00:00',1,2]]){
+  morning();state().clock=from;delete state().data.nextEvent;
+  data.clockCorrection=repair(target,true,offset);
+  await next(routine,'(OOC: Set the clock to '+(offset?'tomorrow ':'')+target+')','Still here.');
+  assert.equal(checked.proposal.end.day,day);assert.equal(checked.proposal.end.stamp.slice(-5),target);
+  assert.equal(state().clock,state().start);
+ }
+ morning();Object.assign(state().data.nextEvent,{stamp:'2025-07-14T14:00',at:3720,basis:'absolute',approximate:true});
+ await next(routine,'(OOC: Correct time to 10:00)','Still here.');assert.equal(state().data.nextEvent.at,3720);
+ morning();state().data.nextEvent.basis='absolute';
+ await next(routine,'(OOC: Correct time to 10:00)','Still here.');assert.equal(state().data.nextEvent.stamp,null);
+ morning();data.clockCorrection=repair('25:10');
+ await next(routine,'(OOC: What about 25:10?)','Still here.');
+ assert(!state());assert.equal(clock().clock,3193);assert.match(log(),/clarification/);
+ morning();delete state().data.nextEvent.basis;data.priorEventBasis='relative';
+ await next(routine,'(OOC: Correct time to 10:00)','Still here.');assert.equal(state().data.nextEvent.at,3495);
+ morning();state().data.nextEvent={title:'Game',stamp:null};
+ await next(routine,'(OOC: Correct time to 10:00)','Still here.');assert.equal(state().data.nextEvent.stamp,null);
+ morning();delete data.priorEventBasis;timing={...pass,elapsedTime:.5,instructionCompliance:.6,eventContinuity:.65};
+ revision={...data};await next(routine,'(OOC: Correct time to 10:00)','Still here.');
+ assert.deepEqual(payload.timingReview.flagged,['elapsedTime','eventContinuity','instructionCompliance']);
+ assert.equal(last().calls,2);assert.equal(state().clock,3480);
+ for(const [text,transition] of [['(OOC: What are the rules?)','pause'],['[OOC: Use shorter sentences.] I smile.','scene'],['((Sam was in the kitchen.))','scene']]){
+  morning();delete data.clockCorrection;data.transition=transition;
+  data.nextEvent={title:'Relay',stamp:'2025-07-14T05:30'};
+  const q=questions;
+  await next(routine,text,'Still here.');
+  assert.equal(questions,q);assert.equal(last().calls,1);assert(!last().timing&&!last().jev.sent);
+ }
+ morning();delete data.clockCorrection;data.transition='pause';data.timeRelated=true;
+ await next(routine,'(OOC: Quelle heure est-il ?)','Still here.');
+ assert(last().timing.sent);delete data.timeRelated;
+ const correctionCalls=questions;
+ mode.value='off';mode.onchange();
+ morning();
+ chat.push({mes:'Here.'},{is_user:true,mes:'(OOC: Correct time to 10:00)'});
+ await run();assert.equal(questions,correctionCalls);assert.equal(state().clock,3480);
+ chat.push({mes:'Confirmed.'},{is_user:true,mes:'I walk outside.'});
+ delete data.clockCorrection;data.minutes=2;data.nextEvent={title:'Relay',stamp:'2025-07-14T10:15'};
+ await run();assert.equal(payload.previousClockCorrection.to.stamp,'2025-07-14T10:00');
+ assert.equal(state().clock,3482);assert(!state().correction);assert.equal(state().data.nextEvent.basis,'relative');
  chat[1].mes='changed';assert.equal(usage(),'');
- console.log('PASS. Active routing, timing checks, replanning, uncertainty, API failure, cache and accounting (mocked).');
+ console.log('PASS. Active routing, clock repairs, day boundaries, event timing, replanning, API failure, cache and accounting (mocked).');
 })().catch(err=>{console.error(err);process.exitCode=1});

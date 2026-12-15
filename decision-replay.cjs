@@ -135,7 +135,7 @@ async function replay(){
  }
  assert.equal(cases.length,60);
  assert.equal(versions.current.criticalMisses,0);
- assert.equal(versions.current.semanticCritical,20);
+ assert.equal(versions.current.semanticCritical,18);
  assert.equal(versions.current.routineReviews,0);
  assert.equal(versions.current.reasoned,cases.length);
  assert(versions.current.jevCalls<versions['3.14.1'].jevCalls);
