@@ -34,8 +34,8 @@ function show(c){
  return {custom,publicFormat:description,dates,key:hash(JSON.stringify([custom,description,dates]))};
 }
 function problem(label){return Object.assign(new Error(label),{publicMessage:label})}
-function reviewInput(format,o,preview=false,gap=0){
- return {showFormat:format.publicFormat,activityMinutes:o.npcs,preview,overnightGap:gap,
+function reviewInput(format,o,preview=false,gap=false){
+ return {showFormat:format.publicFormat,activityMinutes:o.npcs,preview,possibleMissedMorning:!!gap,
   closedCast:format.custom&&!format.dates.length};
 }
 // Take only the active character's extra links. Do not trigger a narrator WI scan.
@@ -180,7 +180,7 @@ function decisionManager(panel,get,sync=()=>{}){
  box.className='noc-mode';
  box.innerHTML=`<label>Decision mode · this chat<select class="text_pole">
  <option value="off">Off · Director only</option><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
- <small>Saved automatically for this chat. Both Jev modes enable Turn Inspector and can send up to four messages, including private dialogue and OOC. Active also sends a bounded scene summary, uses Automatic and saves scores and usage in this chat.</small>
+ <small>Saved automatically for this chat. Both Jev modes enable Turn Inspector and can send up to four messages, including private dialogue and OOC. Active also sends a bounded scene summary, uses Automatic, checks proposed jumps and schedules with an extra paid request and saves scores and usage in this chat.</small>
  <div role="status"></div>
  <details><summary>Decision Connection Manager</summary>
  <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
@@ -372,6 +372,35 @@ function filterState(rows,prior,base,previous=false){
   publicCommitment:event?.title&&{title:decisionText(event.title),when:event.stamp,approximate:event.approximate}
  }};
 }
+// Check only proposed timing and public context. Never forward the Director response.
+const timingQuestions={
+ duration:{instructions:decisionEvidence+'Does the proposed elapsed time fit the current action?',
+  criteria:{true:'It respects explicit or implied passage, elapsed progress, realistic pace, travel and concurrent activity.',
+   false:'It misses a jump, double counts time, or compresses or stretches the activity implausibly.'}},
+ rest:{instructions:decisionEvidence+'Does the proposal fit the sleep and waking context?',
+  criteria:{true:'No sleep transition, or the duration and waking hour fit the bedtime, nap, alarm, requested time or established interruption.',
+   false:'An ordinary night ends implausibly early or late without support, or a nap or interruption becomes a full night.'}},
+ schedule:{instructions:decisionEvidence+'Does the proposed event timing fit the local clock and public commitments?',
+  criteria:{true:'No scheduling conflict, or the timing allows realistic preparation and attendance given established exceptions.',
+   false:'An unsupported night event, impossible turnaround, or ignored announced start conflicts with the scene.'}}
+};
+async function checkTiming(session,rows,prior,base,data,route){
+ const state=filterState(rows,prior,base);
+ state.scope='Assess proposed timing against the exchange. The starting clock already includes the latest narration. The show day changes at 06:00 local.';
+ const event=data.nextEvent;
+ state.proposal={transition:data.transition,minutes:data.minutes,end:time(base+data.minutes),
+  nextEvent:event&&{title:event.title,when:event.stamp,approximate:event.approximate}};
+ const check=route.timing={};
+ check.answer=await decisionRequest(session.connection,state,timingQuestions,check);
+ const keys=Object.keys(timingQuestions);
+ if(keys.some(k=>!Number.isFinite(check.scores?.[k]))){
+  check.status='Unavailable · using Director plan';
+  return;
+ }
+ const flagged=keys.filter(k=>check.scores[k]<answerYes);
+ check.status=flagged.length?'Reconsider · '+flagged.join(', '):'Passed';
+ if(flagged.length)return {flagged,discarded:state.proposal};
+}
 function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows){
  if(manual)return 'Manual rating requested';
  if(o.interval!=='auto')return 'Every turn selected';
@@ -416,7 +445,7 @@ async function filterDecision(session,rows,baseline,required,{prior,base,account
  if(!previous){
   route.reason||=decisionText(rows.at(-2)?.mes).length>narrationLimit?'Narration exceeds the Decision context limit':'';
   if(route.reason){
-   route.answer='No Jev request · deterministic review';
+   route.answer='No routing request · deterministic review';
    return route;
   }
  }
@@ -493,6 +522,7 @@ function renderInspector(bar){
   ];
   if(t.decision)result.push([t.route?'Active filter':'Decision observer',t.decision]);
   if(t.route)result.push(['Routing',t.route.reason]);
+  if(t.route?.timing)result.push(['Timing check',t.route.timing.answer]);
   summary.textContent=result.map(([k,v])=>k+' · '+(v||'Unverified')).join('\n');
   if(t.before&&t.after)summary.textContent+='\n\n'+['Time','Location','Nearby','Rating'].map((k,i)=>k+' · '+(t.before[i]??'—')+' → '+(t.after[i]??'—')).join('\n');
  }
@@ -569,20 +599,21 @@ function sceneState(c){
 function routesFor(user,hash){
  const record=user.extra?.nocRoutes;
  return record?.hash===hash&&Array.isArray(record.runs)?record.runs.filter(r=>r&&typeof r.skip==='boolean'&&
-  typeof r.baseline==='boolean'&&[0,1].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
+  typeof r.baseline==='boolean'&&[0,1,2].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
 }
 function routeUsage(runs){
  let calls=0,baseline=0,avoided=0,added=0,input=0,output=0,expectedInput=0,expectedOutput=0;
  for(const r of runs){
   calls+=r.calls;
-  input+=r.calls*r.input;
-  output+=r.calls*r.output;
+  if(r.calls)input+=r.input+(r.recheckInput||0);
+  output+=r.output+(r.recheckOutput||0);
   if(r.baseline&&(r.skip&&!r.error||r.calls)){
    baseline++;
    expectedInput+=Number.isSafeInteger(r.originalInput)?r.originalInput:r.input;
    expectedOutput+=r.output;
    if(r.skip)avoided++;
   }else if(!r.baseline&&r.calls)added++;
+  if(r.calls===2)added++;
  }
  const percent=(base,actual)=>base?' ('+Math.round(1000*(base-actual)/base)/10+'%)':'';
  const tokens=input+output,expected=expectedInput+expectedOutput;
@@ -592,10 +623,10 @@ function routeUsage(runs){
   'Estimated Director tokens · '+tokens+' vs '+expected+' · saved '+(expected-tokens)+percent(expected,tokens),
   'Director input / output · '+input+' / '+output+' vs '+expectedInput+' / '+expectedOutput
  ];
- const requests=runs.filter(r=>r.jev?.sent);
+ const requests=runs.flatMap(r=>[r.jev,r.timing]).filter(request=>request?.sent);
  if(requests.length){
-  const sum=key=>requests.reduce((total,r)=>total+(r.jev[key]||0),0);
-  const missing=requests.filter(r=>!r.jev.reported).length;
+  const sum=key=>requests.reduce((total,r)=>total+(r[key]||0),0);
+  const missing=requests.filter(r=>!r.reported).length;
   lines.push('Jev · '+requests.length+' requests · input / output '+sum('input')+' / '+sum('output')+
    (missing?' · '+missing+' without usage (estimated input, output unknown)':' · provider-reported'));
   lines.push('Jev latency · '+Math.round(sum('ms')/requests.length)+' ms average');
@@ -646,7 +677,7 @@ async function compareFilter(c,o,progress){
   if(last!==i-2)skips=olderSkips=prior?.skips||0;
   const base=prior?.clock??opening(rows[0]?.mes);
   const manual=rows[i].extra?.[memo]?.assessment==='Manual'||run.reason==='Manual rating requested';
-  const gap=morningGap(base,String(rows[i].mes),prior?.reported==null?prior:null);
+  const gap=possibleMorning(base,String(rows[i].mes),prior?.reported==null?prior:null);
   const guard=count=>requiredReview(prior&&{...prior,skips:count},plan,base,prior?.cutSince??base,o,manual,gap,!!run.error,!!prior,format,recent);
   const old=await filterDecision(session,recent,!run.baseline,guard(olderSkips),{prior,base,previous:true});
   check();
@@ -729,6 +760,7 @@ function decisionEntries({rows,fp,turn}){
      lines.push('Jev probabilities · '+scores.join(' · '));
      lines.push('Jev latency · '+r.jev.ms+' ms'+(r.jev.model?' · '+r.jev.model:''));
     }
+    if(r.timing)lines.push('Timing check · '+r.timing.status+' · '+r.timing.answer+' · '+r.timing.ms+' ms');
     if(r.decisive&&Number.isFinite(r.jev?.scores?.[r.decisive]))lines.push('Decisive assessment · '+r.decisive+' '+r.jev.scores[r.decisive]);
     if(Number.isFinite(r.directorMs))lines.push('Director latency · '+r.directorMs+' ms');
     lines.push((r.skip?'Reuse':r.calls?'Full review':'No dispatch')+' · '+r.reason);
@@ -1121,14 +1153,27 @@ stop here and return exactly {"transition":"pause","minutes":0}.
 For all other turns, compare history with prior (the last review). Recover missing
 turns, locations, witnesses and commitments from the selected story reply.
 The clock now already includes previousTiming.actualMinutes when supplied.
+If a reply truncates a jump, reconcile its actual endpoint with the story.
+Advance only the still missing interval if the prose clearly establishes one.
 Count only whole minutes since now (0–10080). The show day changes at 06:00 local.
 - scene covers ordinary play. Allow 0–3 minutes for brief dialogue.
 - skip cuts directly to a later moment. Use positive minutes.
 - montage narrates the passage. Use positive minutes and put observable changes in visible.
 
-If overnightGap is positive, check for a missed overnight transition. When the scene has reached morning, include at least overnightGap minutes.
-Honor requested durations, destinations, travel and sleep. Otherwise advance a jump
-to a meaningful change. Resolve elapsed activity and stop before an open player choice.
+Work out the end timestamp first, crossing midnight as needed, then subtract now.
+Honor explicit durations and destinations. Distinguish total time from additional
+time. Include preparation, distance, pace, waiting and cleanup where relevant.
+Count concurrent actions once. Stop at a meaningful change before an open choice.
+Use skip or montage for implied passages too. If possibleMissedMorning is true,
+check the story for an uncounted night before adding any missing time.
+Distinguish settling into bed, a nap, an interrupted night and sleeping through.
+When the action settles everyone involved into overnight sleep, advance to a
+plausible waking moment based on bedtime, fatigue, routine, alarms and actual
+obligations. Allow early waking for a reason. The show day boundary is bookkeeping.
+Match daylight, other residents' routines and completed activities to local time.
+If timingReview is supplied, independently reconsider its flagged aspects of the
+discarded proposal from the original now. Return one complete consistent plan,
+including offscreen changes and schedule. Preserve supported exceptions.
 
 ### Transition examples
 <examples>
@@ -1220,6 +1265,10 @@ within law, safety and voluntary consent.
 ## 5. Check the show schedule
 Follow showFormat for setting, roles, stakes, duration and schedule. Honor existing choices
 and scheduled commitments separately from discretionary twists. Track actual numbers and deadlines.
+Allow time after waking for realistic preparation, travel and gathering the people
+needed. Respect announced starts and account for commitments crossed during a jump.
+Keep flexible events plausible for the hour and format. A nocturnal group activity
+needs a reason. Never invent an early deadline to justify a short night.
 For the display only, report nextEvent for the next planned major game, ceremony or
 comparable show milestone after this transition. Use the calendar of now.stamp.
 For a fixed start use its exact time. For a known window estimate a plausible time
@@ -1381,14 +1430,13 @@ function fingerprint(rows){
  let h=2166136261;return rows.map(r=>h=hash(JSON.stringify([!!r.is_user,r.mes]),h));
 }
 // The show day starts at 06:00. Only infer a missing jump from a night clock.
-function morningGap(base,action,prior){
+function possibleMorning(base,action,prior){
  const minute=base%1440;
- if(minute>=360&&minute<1200)return 0;
- if(/\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*a\.?m\b/i.test(action))return 0;
+ if(minute>=360&&minute<1200)return false;
+ if(/\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*a\.?m\b/i.test(action))return false;
  const transition=!action.includes("?")&&/^\*?\s*(?:(?:at |in )?(?:the )?(?:next |following )?(?:early )?morning|(?:am )?(?:nächsten |frühen )+morgen|morgen früh)\b[^.?!"“”]{0,90}\b(?:i (?:get up|wake up|rise|start|go|leave|step)|stehe ich auf|wache ich auf|ich (?:stehe|wache|gehe))\b/i.test(action);
  const stale=minute>=1200&&/\b(?:morning light|early morning|morning sunshine|Morgenlicht)\b/i.test(prior?.data?.place||'');
- if(!transition&&!stale)return 0;
- return (1800-minute)%1440;
+ return transition||stale;
 }
 function row(r){
  const s=withoutReport(r.mes).replace(/<!--(?: new character start| update character start)[\s\S]*?-->/gi,block=> {
@@ -1569,6 +1617,9 @@ inside that same object, for example {"elapsedMinutes":5,"cutaway":true}.
 A mention or a suggestion does not count. Keep viewer knowledge separate.
 Replace N with the actual whole minutes from turn start to finish (0–10080).
 Count the planned passage once. Time jumps require a positive total.
+Anchor waking, light, activities and any cutaway timestamps to the planned local time.
+Keep that total unless the prose actually covers a different interval.
+Respect announced start times and allow preparation. A countdown alone never starts an event.
 Keep NPC blocks unchanged.`:'';
  return sceneContext(facts)+feedback+'\n\n'+sceneVoice;
 }
@@ -1714,21 +1765,23 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   seed=planFor(format,prior?.seed||seed,rows.slice(0,idx+1),opt);
   const s=String(u.mes||'').trim();
   
-  const gap=morningGap(base,s,prior?.reported==null?prior:null);
+  const gap=possibleMorning(base,s,prior?.reported==null?prior:null);
   const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
   const legacyLight=(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&base+1-(prior.checkedAt??base)<120&&time(base+1).day===time(base).day&&!prior.admit;
   let light=!!legacyLight,state,prompt,previous;
   const session=observer;
   const active=session?.active&&trace&&session.chat===key&&session.character===start;
+  const initialScope=active&&reviewScope(ctx),accountInterval=active&&accountConfig(ctx).interval;
+  const stillActive=()=>{
+   const current=SillyTavern.getContext();
+   return fresh()&&observer===session&&accountInterval===accountConfig(current).interval&&initialScope===reviewScope(current)&&manual===ratingRequests.has(requestKey)&&
+    JSON.stringify(config(current))===JSON.stringify(o);
+  };
   if(active){
-   const scope=reviewScope(ctx);
    const required=requiredReview(prior,rows[at]?.extra?.[memo],base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows);
-   const accountInterval=accountConfig(ctx).interval;
    if(!required)mark('Checking continuity…');
    route=await filterDecision(session,rows,light,required,{prior,base,accountInterval});
-   const current=SillyTavern.getContext();
-   if(!fresh()||session!==observer||scope!==reviewScope(current)||!config(current).enabled||
-      manual!==ratingRequests.has(requestKey)||accountInterval!==accountConfig(current).interval||JSON.stringify(config(current))!==JSON.stringify(o)){
+   if(!stillActive()){
     trace.error='Turn or settings changed. Retry.';mark(trace.error);abort(true);return;
    }
    trace.decision=route.answer;trace.route=route;
@@ -1771,26 +1824,41 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
    delete state.reported;
   }else{
-   if(trace)trace.input=policy+'\n\n'+prompt;
-   let raw;
-   try{raw=await review(ctx,o,policy,prompt,false,trace)}
-   finally{if(route&&trace.started!=null){
-    route.calls=1;route.directorMs=Math.round(performance.now()-trace.started);
-   }}
-   if(route)route.output=Math.ceil((raw?.length||0)/4);
-   if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
-   if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
-   const data=validate(raw,previous?.cast,base,previous?.nextEvent);
-   if(trace)trace.validation='Passed · '+data.transition;
+   async function getPlan(input,recheck=false){
+    if(trace){trace.input=policy+'\n\n'+input;delete trace.started;trace.output='';trace.validation=''}
+    let raw;
+    try{raw=await review(ctx,o,policy,input,false,trace)}
+    finally{if(route&&trace.started!=null){
+     route.calls++;
+     route.directorMs=(route.directorMs||0)+Math.round(performance.now()-trace.started);
+     if(recheck)route.recheckInput=Math.ceil((policy.length+input.length)/4);
+    }}
+    if(route)route[recheck?'recheckOutput':'output']=Math.ceil((raw?.length||0)/4);
+    if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
+    if(!(active?stillActive():fresh()))throw new DOMException('Turn changed','AbortError');
+    return validate(raw,previous?.cast,base,previous?.nextEvent);
+   }
+   let data=await getPlan(prompt);
+   const event=data.nextEvent,oldEvent=previous?.nextEvent;
+   const scheduleChanged=event&&(event.stamp!==oldEvent?.stamp||event.title!==oldEvent?.title||event.approximate!==oldEvent?.approximate);
+   const revisedJump=prior?.reported!=null&&prior.clock!==rows[at].extra[memo].clock&&
+    (prior.data.transition!=='scene'||prior.reported>3);
+   if(active&&!route.fallback&&data.transition!=='pause'&&
+      (data.transition!=='scene'||data.minutes>3||gap||revisedJump||route.jev.scores?.timeJump>answerNo||scheduleChanged)){
+    mark('Checking timing…');
+    const timingReview=await checkTiming(session,rows,prior,base,data,route);
+    if(!stillActive())throw new DOMException('Turn changed','AbortError');
+    if(timingReview){
+     mark('Reviewing…');
+     data=await getPlan(encode({...JSON.parse(prompt),timingReview}),true);
+    }
+   }
+   if(trace)trace.validation='Passed · '+data.transition+(route?.timing?' · Timing check · '+route.timing.status:'');
    if(data.transition==='pause'){
     inject(chat,pauseNote,u,fp[idx],'OOC · paused',trace);
     return;
    }
    const jump=data.transition!=='scene';
-   if(!jump&&data.minutes<gap){
-    data.minutes=gap;
-    if(trace)trace.validation='Passed · clock adjusted to morning';
-   }
    const clock=base+data.minutes,day=time(clock).day;
    const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
@@ -1826,6 +1894,6 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   inject(chat,fallback(base,prior,seed),u,fp[idx],reason+' · Fallback',trace);
   console.warn('[NOC32] Review skipped',err?.name);
   globalThis.toastr?.warning('Director • Simulation skipped. Director will retry next turn.');
- }finally{pending=false;if(reviewStatus.get(u)?.label==='Reviewing…')mark('Review interrupted');else updateBar()}
+ }finally{pending=false;if(['Reviewing…','Checking timing…'].includes(reviewStatus.get(u)?.label))mark('Review interrupted');else updateBar()}
 };
 })();

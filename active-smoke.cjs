@@ -3,16 +3,25 @@ const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
 let calls=0,questions=0,answer,failed=false,payload;
+let timing,revision;
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
-  payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(data);
+  payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(payload.timingReview?revision:data);
  }};
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,DOMException,SillyTavern:{getContext:()=>ctx},console,
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
   const exchange=previous?JSON.parse(request.state):request.state;
+  if(request.questions.duration){
+   assert.deepEqual(Object.keys(request.questions),['duration','rest','schedule']);
+   assert(!opt.body.includes('HIDDEN'));
+   assert.equal(exchange.proposal.minutes,data.minutes);
+   assert.equal(exchange.proposal.transition,data.transition);
+   if(timing==='offline')throw Error('offline');
+   return {ok:true,json:async()=>({answers:Object.fromEntries(Object.entries(timing).map(([k,noul])=>[k,{type:'noul',noul}]))})};
+  }
   if(previous){
    assert(request.questions.movement.criteria.false.includes('Background'));
    assert(request.questions.critical.instructions.includes('only to resolve references'));
@@ -51,7 +60,7 @@ async function run(type='normal'){
 async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'){
  answer=a;chat.push({mes:reply},{is_user:true,mes});
  const before=calls,q=questions;
- await run();assert.equal(questions,q+Number(!!last().jev.sent));assert.equal(calls-before,last().calls);
+ await run();assert.equal(questions,q+Number(!!last().jev.sent)+Number(!!last().timing?.sent));assert.equal(calls-before,last().calls);
  assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Active filter/);
 }
 (async()=>{
@@ -110,7 +119,8 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
   delete settings.interval;delete settings.history;
  }
  for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
-  reset();await next(routine,'Yes',reply);assert.equal(last().calls,1);assert(!last().jev.sent);
+  reset();timing={duration:.95,rest:.98,schedule:.99};await next(routine,'Yes',reply);assert.equal(last().calls,1);assert(!last().jev.sent);
+  assert.equal(!!last().timing,reply.includes('elapsedMinutes'));
  }
  reset();await next(routine,'Fine','t'.repeat(3201));assert(!last().jev.sent);assert.match(last().reason,/context limit/);
  for(const a of [{...routine,location:.88},{...routine,relationship:.55},{...routine,ooc:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,conflict:.48}]){
@@ -125,6 +135,33 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert(!state().fast);assert.match(last().reason,/Every turn/);delete settings.interval;
  reset();failed=true;await next({...routine,commitment:1});assert(last().error);assert.equal(last().calls,1);
  failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
+ reset();
+ const pass={duration:.95,rest:.92,schedule:.9};
+ timing={...pass,rest:.21,schedule:.58};
+ // 20:36 to 04:10 with an unsupported night challenge.
+ Object.assign(data,{transition:'skip',minutes:454,nextEvent:{title:'Game',stamp:'2025-07-13T04:20'}});
+ revision={...data,minutes:650,nextEvent:{title:'Game',stamp:'2025-07-13T10:30'}};
+ await next({...routine,timeJump:.99},'We both sleep.','Lights out. <!-- HIDDEN -->');
+ assert.equal(last().calls,2);assert.equal(state().clock,1440+446);
+ assert.deepEqual(payload.timingReview.flagged,['rest','schedule']);
+ assert.equal(payload.now.stamp,'2025-07-12T20:36');
+ assert.equal(state().data.nextEvent.stamp,revision.nextEvent.stamp);
+ assert.match(usage(),/2 vs 1.*1 added/);assert.match(usage(),/Jev · 2 requests/);
+ assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Timing check · Reconsider/);
+ const counts=[calls,questions];await run('regenerate');assert.deepEqual([calls,questions],counts);
+ reset();timing=pass;delete data.nextEvent;
+ await next({...routine,timeJump:1},'I set my alarm for 04:10 and sleep until it rings.');
+ assert.equal(state().clock,1440+250);assert.equal(last().calls,1);
+ reset();data.transition='montage';data.minutes=25;timing={...pass,duration:.69};
+ revision={...data,minutes:90};
+ await next({...routine,timeJump:1},'Show the ninety-minute train journey.');
+ assert.equal(state().data.minutes,90);assert.equal(last().calls,2);
+ reset();data.transition='scene';data.minutes=20;timing='offline';
+ await next({...routine,timeJump:.95},'I swim for twenty minutes.');
+ assert.equal(last().calls,1);assert.equal(state().data.minutes,20);assert.match(last().timing.status,/Unavailable/);
+ reset();data.minutes=1;data.nextEvent={title:'Breakfast',stamp:'2025-07-13T09:30'};timing=pass;
+ state().data.naturalBreak=true;
+ await next(routine,'What is on tomorrow?');assert(!last().jev.sent);assert.equal(last().timing.status,'Passed');
  chat[1].mes='changed';assert.equal(usage(),'');
- console.log('PASS. Active routing, continuity, uncertainty, API failure, cache and accounting (mocked).');
+ console.log('PASS. Active routing, timing checks, replanning, uncertainty, API failure, cache and accounting (mocked).');
 })().catch(err=>{console.error(err);process.exitCode=1});
