@@ -1493,8 +1493,25 @@ function hash(v,init=2166136261){
  let h=init;for(let i=0;i<v.length;i++)h=Math.imul(h^v.charCodeAt(i),16777619);
  return h>>>0;
 }
+// Reuse the chain of unchanged rows. Each entry stores the row content and
+// predecessor hash, so an edit, swipe, deletion or insertion fails its check
+// and recomputes from that row onward. Keyed per message object, so a reload
+// or chat switch starts fresh and entries leave with their messages.
+const chains=new WeakMap();
 function fingerprint(rows){
- let h=2166136261;return rows.map(r=>h=hash(JSON.stringify([!!r.is_user,r.mes]),h));
+ const out=new Array(rows.length);
+ let h=2166136261;
+ for(let j=0;j<rows.length;j++){
+  const r=rows[j],e=chains.get(r);
+  if(e&&e.mes===r.mes&&e.user===!!r.is_user&&e.prev===h)h=e.chain;
+  else{
+   const prev=h;
+   h=hash(JSON.stringify([!!r.is_user,r.mes]),h);
+   chains.set(r,{mes:r.mes,user:!!r.is_user,prev,chain:h});
+  }
+  out[j]=h;
+ }
+ return out;
 }
 // The show day starts at 06:00. Only infer a missing jump from a night clock.
 function possibleMorning(base,action,prior){

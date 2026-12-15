@@ -411,6 +411,22 @@ for(let n=0;n<120;n++){
  permutations.add(sequence.join(''));
 }
 assert.equal(permutations.size,120);
+// The chain cache must reproduce the uncached chain across every mutation.
+{
+ const fp=vm.runInNewContext(code.slice(code.indexOf('function hash('),code.indexOf('// The show day starts'))+';fingerprint');
+ const fresh=rows=>{let h=2166136261;return rows.map(r=>{const v=JSON.stringify([!!r.is_user,r.mes]);for(let i=0;i<v.length;i++)h=Math.imul(h^v.charCodeAt(i),16777619);return h>>>0})};
+ const rows=Array.from({length:8},(_,i)=>({is_user:i%2===0,mes:'text '+i}));
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(rows.slice(0,5))],fresh(rows.slice(0,5)));
+ rows[4].mes='edited';
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ rows.splice(2,1);
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ rows.splice(1,0,{is_user:true,mes:'inserted'});
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(structuredClone(rows))],fresh(rows));
+}
 current.chatMetadata={};
 current.characters[0].data={extensions:{noc32:{active:true,pairIndex:119}}};
 chat.splice(0,chat.length,{mes:'The opening.'},{is_user:true,mes:'I arrive.'});
