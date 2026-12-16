@@ -108,7 +108,7 @@ env.fetch=async(_,request)=>{
 };
 
 async function replay(){
- const tally=()=>({reviews:0,criticalMisses:0,routineReviews:0,routineGuards:0,jevCalls:0,estimatedJevInput:0,reasoned:0,semanticCritical:0,skips:0});
+ const tally=()=>({reviews:0,criticalMisses:0,routineReviews:0,routineGuards:0,decisionCalls:0,estimatedDecisionInput:0,reasoned:0,semanticCritical:0,skips:0});
  const versions={'3.14.1':tally(),current:tally()};
  for(const entry of cases){
   current=entry;
@@ -129,7 +129,7 @@ async function replay(){
    if(entry.risk&&!required)result.semanticCritical++;
    if(route.reason)result.reasoned++;
    if(route.jev.sent){
-    result.jevCalls++;result.estimatedJevInput+=route.jev.input;
+    result.decisionCalls++;result.estimatedDecisionInput+=route.jev.input;
    }
   }
  }
@@ -138,8 +138,8 @@ async function replay(){
  assert.equal(versions.current.semanticCritical,18);
  assert.equal(versions.current.routineReviews,0);
  assert.equal(versions.current.reasoned,cases.length);
- assert(versions.current.jevCalls<versions['3.14.1'].jevCalls);
- console.log('60 simulated exchanges (40 routine, 20 critical). Scores are mocked. Jev input is estimated from request sizes.');
+ assert(versions.current.decisionCalls<versions['3.14.1'].decisionCalls);
+ console.log('60 simulated exchanges (40 routine, 20 critical). Scores are mocked. Decision model input is estimated from request sizes.');
  console.table(Object.fromEntries(Object.entries(versions).map(([name,{skips,...values}])=>[name,values])));
 
  current={action:'Yes.'};

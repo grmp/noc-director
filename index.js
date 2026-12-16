@@ -180,7 +180,7 @@ function decisionManager(panel,get,sync=()=>{}){
  box.className='noc-mode';
  box.innerHTML=`<label>Decision mode · this chat<select class="text_pole">
  <option value="off">Off · Director only</option><option value="observe">Observe only</option><option value="active">Active review filter</option></select></label>
- <small>Saved automatically for this chat. Both Jev modes enable Turn Inspector and can send up to four messages, including private dialogue and OOC. Active also sends a bounded scene summary, uses Automatic, checks time-related OOC, jumps and schedules with an extra paid request and saves scores and usage in this chat.</small>
+ <small>Saved automatically for this chat. Both Decision modes enable Turn Inspector and can send up to four messages, including private dialogue and OOC. Active also sends a bounded scene summary, uses Automatic, checks time-related OOC, jumps and schedules with an extra paid request and saves scores and usage in this chat.</small>
  <div role="status"></div>
  <details><summary>Decision Connection Manager</summary>
  <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
@@ -470,9 +470,9 @@ function filterVerdict(scores){
  return {skip:false,decisive,reason:(decisive==='routine'&&scores.routine<=answerNo?'Non-routine turn':'Uncertain assessment · '+label)};
 }
 async function filterDecision(session,rows,baseline,required,{prior,base,accountInterval='auto',previous=false}={}){
- const jev={};
+ const metrics={};
  const version=previous?6:filterVersion;
- const route={version,reason:required,skip:false,fallback:false,baseline:!baseline,calls:0,input:0,output:0,jev};
+ const route={version,reason:required,skip:false,fallback:false,baseline:!baseline,calls:0,input:0,output:0,jev:metrics};
  if(!previous){
   route.reason||=decisionText(rows.at(-2)?.mes).length>narrationLimit?'Narration exceeds the Decision context limit':'';
   if(route.reason){
@@ -481,16 +481,16 @@ async function filterDecision(session,rows,baseline,required,{prior,base,account
   }
  }
  const questions=previous?previousWire:filterQuestions;
- route.answer=await decisionRequest(session.connection,filterState(rows,prior,base,previous),questions,jev);
- const valid=Object.keys(questions).every(key=>Number.isFinite(jev.scores?.[key]));
+ route.answer=await decisionRequest(session.connection,filterState(rows,prior,base,previous),questions,metrics);
+ const valid=Object.keys(questions).every(key=>Number.isFinite(metrics.scores?.[key]));
  route.fallback=!valid;
- if(previous)return Object.assign(route,previousVerdict(jev.scores,required,baseline,valid));
+ if(previous)return Object.assign(route,previousVerdict(metrics.scores,required,baseline,valid));
  if(!valid){
   route.skip=baseline&&accountInterval==='auto';
   route.reason='API fallback · '+(accountInterval==='auto'?'Automatic · '+(route.skip?'eligible short dialogue':'review required'):'Every turn');
   return route;
  }
- return Object.assign(route,filterVerdict(jev.scores));
+ return Object.assign(route,filterVerdict(metrics.scores));
 }
 async function observeDecision(c,trace,rows){
  const session=observer;
@@ -658,9 +658,9 @@ function routeUsage(runs){
  if(requests.length){
   const sum=key=>requests.reduce((total,r)=>total+(r[key]||0),0);
   const missing=requests.filter(r=>!r.reported).length;
-  lines.push('Jev · '+requests.length+' requests · input / output '+sum('input')+' / '+sum('output')+
+  lines.push('Decision model · '+requests.length+' requests · input / output '+sum('input')+' / '+sum('output')+
    (missing?' · '+missing+' without usage (estimated input, output unknown)':' · provider-reported'));
-  lines.push('Jev latency · '+Math.round(sum('ms')/requests.length)+' ms average');
+  lines.push('Decision model latency · '+Math.round(sum('ms')/requests.length)+' ms average');
  }
  const times=runs.map(r=>r.directorMs).filter(Number.isFinite);
  if(times.length)lines.push('Director latency · '+Math.round(times.reduce((sum,n)=>sum+n,0)/times.length)+' ms average');
@@ -796,8 +796,8 @@ function decisionEntries({rows,fp,turn}){
     if(r.jev?.sent){
      const scores=Object.keys(filterJudgments).map(key=>key+' '+(Number.isFinite(r.jev.scores?.[key])?
       String(r.jev.scores[key]):'missing'));
-     lines.push('Jev probabilities · '+scores.join(' · '));
-     lines.push('Jev latency · '+r.jev.ms+' ms'+(r.jev.model?' · '+r.jev.model:''));
+     lines.push('Decision model probabilities · '+scores.join(' · '));
+     lines.push('Decision model latency · '+r.jev.ms+' ms'+(r.jev.model?' · '+r.jev.model:''));
     }
     if(r.timing)lines.push('Timing check · '+r.timing.status+' · '+r.timing.answer+' · '+r.timing.ms+' ms');
     if(r.decisive&&Number.isFinite(r.jev?.scores?.[r.decisive]))lines.push('Decisive assessment · '+r.decisive+' '+r.jev.scores[r.decisive]);
@@ -1967,7 +1967,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    light=route.skip;
 
   }else if(session&&trace&&!session.active&&!oocMarker.test(s))void observeDecision(ctx,trace,rows);
-  // Size the same local input even for an avoided request. Never send it to Jev.
+  // Size the same local input even for an avoided request. Never send it to the Decision model.
   if(!light||route?.baseline){
    previous=reviewState(prior?.data,prior?.showKey===format.key);
    if(!light)mark('Reviewing…');

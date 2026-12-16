@@ -33,5 +33,5 @@ module.exports=bridge;
 if(require.main===module){
  const url=new URL(process.argv[2]||'http://127.0.0.1:8000');
  if(!['http:','https:'].includes(url.protocol))throw Error('Expected SillyTavern HTTP(S) origin');
- bridge(url.origin).listen(8787,'127.0.0.1',()=>console.log('Jev bridge on 127.0.0.1:8787 for',url.origin));
+ bridge(url.origin).listen(8787,'127.0.0.1',()=>console.log('Decision bridge on 127.0.0.1:8787 for',url.origin));
 }

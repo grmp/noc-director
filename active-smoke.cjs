@@ -147,7 +147,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.deepEqual(payload.timingReview.flagged,['rest','schedule']);
  assert.equal(payload.now.stamp,'2025-07-12T20:36');
  assert.equal(state().data.nextEvent.stamp,revision.nextEvent.stamp);
- assert.match(usage(),/2 vs 1.*1 added/);assert.match(usage(),/Jev · 2 requests/);
+ assert.match(usage(),/2 vs 1.*1 added/);assert.match(usage(),/Decision model · 2 requests/);
  assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Timing check · Reconsider/);
  const counts=[calls,questions];await run('regenerate');assert.deepEqual([calls,questions],counts);
  reset();timing=pass;delete data.nextEvent;
