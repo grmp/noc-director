@@ -13,6 +13,8 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.19.0** — Existing chats keep their saved ratings and custom multipliers. The next live rating uses four new [Dynamics controls](#live-ratings) with their defaults. Reload the page after updating. No extra model requests or save conversion are required.
+
 **Upgrading to 3.18.0** — Existing Active chats automatically use [live ratings](#live-ratings) with a working Decision connection. This adds one paid background request per completed scene reply. Select **Off** to avoid Decision calls. No bridge or preset change is needed. Opening a chat can save reconstructed timestamps locally without a model call.
 
 **Upgrading to 3.6.3** — Full reviews and previews now send private card and lorebook context to the configured Director connection. Check that connection before sending a message. The next full review reads the current sources. Cached turns keep their existing plans. No card or preset conversion is needed. See [World Info](#where-world-info-comes-from) for scope and cost.
@@ -143,9 +145,9 @@ Only player messages that reach the generation interceptor can be reviewed. Slas
 
 ### Rating statistics
 
-After updating to 3.18.1, reload SillyTavern and open **📊 Statistics** beside **⚙ Dynamics**. The panel starts closed and reads saved measurements without a request. Rows are ordered by absolute influence. A star marks the strongest gain and penalty, including ties. Bars are relative to the largest contribution.
+Open **📊 Statistics** beside **⚙ Dynamics**. The panel starts closed and reads saved measurements without a request. Rows are ordered by absolute influence. A star marks the strongest gain and penalty, including ties. Bars are relative to the largest contribution.
 
-In live mode, **Signal** is the selected reply's measured probability. **Points** includes the saved multipliers, strength and smoothing across all three channels. At defaults, 100% Attention contributes +1.13 points, while 70% contributes zero. **Previous movement** shows the part carried forward by smoothing. **Rating change** includes channel limits and rounding, so it can differ from the sum shown. Switching replies updates the panel. Missing measurements or a failed recalculation can leave the rating visible without a breakdown.
+In live mode, **Signal** is the selected reply's measured probability. **Points** includes the saved multipliers, strength and smoothing across all three channels. At defaults, 100% Attention contributes +1.13 points, while 70% contributes zero. **Natural loss** and **Audience expectations** show calculated deductions with a dash in the signal column. Older measurements keep their original seven rows. **Previous movement** shows the part carried forward by smoothing. **Rating change** includes channel limits and rounding, so it can differ from the sum shown. Switching replies updates the panel. Missing measurements or a failed recalculation can leave the rating visible without a breakdown.
 
 Outside live mode, **Avg /100** averages the three channel estimates for each of the eight factors. **Points** shows each factor's weighted share of the last committed rating. The change since the preceding rating appears separately.
 
@@ -165,9 +167,20 @@ One batch asks seven questions. It sends the end of the current narration (2,400
 | Fatigue penalty | 10 | 10 | 10 |
 | Authenticity penalty for contrived behavior | 10 | 10 | 10 |
 
-Open **⚙ Dynamics** in Rating. The seven multipliers start at 100% (0–200%). **Overall strength** starts at 100% (0–300%). **Smoothing** retains 25% of the previous movement (0–90%). Each slider moves in five percentage points. **Intervention threshold** starts at 5 points (1–20 in steps of one). Changes save for this chat and apply to the next rating. **Reset to defaults** restores all ten. The controls remain visible but disabled outside live mode.
+Open **⚙ Dynamics** in Rating. Changes apply to the next rating in this chat. **Reset to defaults** restores all 14 controls. The controls remain visible but disabled outside live mode.
 
-The three equally weighted channels start from the existing rating or 65. Only evidence above 70% contributes, increasing linearly to full weight at 100%. Missing positive signals carry no penalty. Each channel moves by at most +8 or −5 and stays within 0–100. The dashboard rounds the total and retains fractional movements internally. **Recalculate** rates the current reply from its original baseline. A continuation replaces the previous measurement. Selecting a scored swipe restores its result without a request.
+| Control | Default | Range | Effect per channel |
+| --- | ---: | ---: | --- |
+| Gain threshold | 70% | 0–95% | Attention through Buzz count only above this signal. |
+| Penalty threshold | 50% | 0–95% | Fatigue and authenticity penalties count only above this signal. |
+| Natural loss | 0.30 pts | 0–2 pts | Full loss with no gains. Half the loss at 0.5 points of gains. No loss at 1 point or more. |
+| Audience expectations | 1.00 pt | 0–2 pts | No deduction at ratings up to 50. The deduction increases linearly to the selected amount at 100. |
+
+Signals above their threshold increase linearly to full weight at 100%. The seven multipliers start at 100% (0–200%). Natural loss uses the sum of weighted gains before penalties. **Overall strength** starts at 100% (0–300%) and scales all new gains and deductions. **Smoothing** retains 25% of the previous movement (0–90%). Percentage controls move in five percentage points. The two loss controls move in 0.05 points. Set both losses to zero and both signal thresholds to 70% to restore the previous formula. **Intervention threshold** stays separate and starts at 5 points (1–20 in steps of one).
+
+For example, suppose Attention is 80% and all other signals are below their thresholds. With default settings and no previous movement, a rating of 45 in all channels gains 0.26 points. The same scene at 85 loses 0.26 points. Check **Statistics** for fractional changes.
+
+The three equally weighted channels start from the existing rating or 65. Each channel moves by at most +8 or −5 and stays within 0–100. The dashboard rounds the total and retains fractional movements internally. **Recalculate** rates the current reply from its original baseline. A continuation replaces the previous measurement. Selecting a scored swipe restores its result without a request.
 
 For example, a slide from 73 to 68 allows a response at a natural break. A recovery to 69 before that break cancels it. After production responds, another decline needs a recovery first. Scheduled commitments and scene protection still apply. The Director uses the latest completed measurement and skips the 120-minute rating check.
 
