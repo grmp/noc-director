@@ -221,14 +221,19 @@ function decisionManager(panel,get,sync=()=>{}){
   c.saveSettingsDebounced();
   load();
  }
- let revision=0,editingConnection=false;
+ let revision=0,editingConnection=false,testPassed=false;
  function stop(){
   revision++;observer=null;mode.value='off';status.textContent='';
   sync();
  }
- endpoint.oninput=()=>{editingConnection=true;stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint'};
- model.oninput=()=>{editingConnection=true;stop()};
- key.oninput=()=>{editingConnection=true;stop();reuse=false;key.placeholder='Enter API key'};
+ // After one valid API test the selected mode persists across connection edits.
+ // Requests still pause until the edited connection is valid again.
+ function resume(previous){
+  if(testPassed&&['active','observe'].includes(previous))activate(get(),previous);
+ }
+ endpoint.oninput=()=>{const keep=mode.value;editingConnection=true;stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint';resume(keep)};
+ model.oninput=()=>{const keep=mode.value;editingConnection=true;stop();resume(keep)};
+ key.oninput=()=>{const keep=mode.value;editingConnection=true;stop();reuse=false;key.placeholder='Enter API key';resume(keep)};
  saveConnection.onclick=()=>{
   const connection=read();
   if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
@@ -282,7 +287,17 @@ function decisionManager(panel,get,sync=()=>{}){
   let result;
   try{result=await decisionRequest(connection,'The sky is blue.',{test:'Is the sky described as blue?'})}
   catch{result='Request failed. Check bridge, CORS, network and response format.'}
-  if(start===revision)status.textContent=result;
+  if(start===revision){
+   status.textContent=result;
+   if(/^\w+ \d+%$/.test(result)){
+    testPassed=true;
+    const c=get(),id=c.getCurrentChatId();
+    if(mode.value!=='off'&&id&&c.chatMetadata&&c.saveMetadata){
+     c.chatMetadata.nocDecisionMode=mode.value;
+     try{await c.saveMetadata()}catch{}
+    }
+   }
+  }
   test.disabled=false;
  };
  return restore;
@@ -1151,6 +1166,11 @@ if(typeof document!=='undefined'){
  else setTimeout(mount,0);
 }
 
+const recurringActivities=`Before restarting a familiar activity, check what the character already did today,
+what is still underway and what they want now. Continue or finish work in progress when it fits.
+Start another instance only when the story supports it, such as a prior commitment,
+a show task or a player request. Otherwise let the character act on their current goal
+or respond to the conversation. A profession or habit alone is insufficient reason to repeat an activity.`;
 const policy=`## Role and boundaries
 You are the Director of a reality TV show. Run a private production review.
 Return one compact JSON object in English. The main narrator alone writes the scene,
@@ -1262,6 +1282,8 @@ a plausible interaction between participants even if the player withdraws. Recor
 its latest time in recent. Across hours settle 2–3 consequential exchanges or
 credible rest. Prioritize participants without initiative for two days.
 Let personal aims, collaboration and conflicts develop from the actual situation. Outcomes remain open.
+Apply the following to offscreen activity and scene suggestions, including cutaways.
+${recurringActivities}
 
 ## 3. Assess the audience as executive producer
 Use available footage and reports. Respect show privacy and access limits. Never assume ages or score sexual chemistry involving anyone other than confirmed adults. Track individual
@@ -1725,6 +1747,8 @@ Give the people who matter here distinct voices. Let them act on their desires,
 take risks and follow through. Others can stay in the background. Draw surprises
 from shared history and conflicting wants. Reserve production surprises and
 sudden interruptions for explicit scene cues.
+
+${recurringActivities}
 
 Vary pace and focus. Allow sincerity, humor and intimacy to matter even on camera.
 Give intimacy and emotional turning points room to unfold at their own pace.

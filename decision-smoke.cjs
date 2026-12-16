@@ -94,7 +94,7 @@ async function check(){
  chat.pop();
  env.document={getElementById:()=>null};env.resetTraces();delete env.document;
  assert.equal(enabled.value,'off');
- enabled.value='observe';enabled.onchange();endpoint.oninput();assert.equal(key.value,'');assert.equal(enabled.value,'off');
+ enabled.value='observe';enabled.onchange();endpoint.oninput();assert.equal(key.value,'');assert.equal(enabled.value,'observe'); // mode persists after one valid test; requests pause until the edited connection is valid again
  // Explicit account persistence across a new manager and chat, never an automatic send.
  endpoint.value='https://api.nano-gpt.com/api/v1/decisions';model.value='typesafe/jev-latest';
  key.value='mock-account-key';key.oninput();
