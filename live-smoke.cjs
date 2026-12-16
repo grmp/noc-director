@@ -1,0 +1,151 @@
+// No external requests. Exercise the interceptor, event listeners and rating controls together.
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const source=fs.readFileSync(__dirname+'/index.js','utf8');
+const chat=[{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'}];
+const events={},requests=[];
+let id='one',saves=0,mode='ok',release,payload;
+const data={minutes:1,cast:[{name:'Sam',status:'PRIVATE'}],entry:'none',place:'bar',here:'Sam',
+ visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'-',fans:'-',castLog:'-',open:'-',others:'-',recent:'-'};
+const ctx={chat,chatMetadata:{},characterId:0,characters:[{data:{extensions:{noc32:{active:true}}}}],
+ mainApi:'openai',extensionSettings:{nocDirector33:{skip:0}},getCurrentChatId:()=>id,
+ eventTypes:new Proxy({},{get:(_,k)=>k}),eventSource:{on:(k,f)=>events[k]=f},
+ saveChat(){saves++},saveMetadata(){saves++},
+ async generateRaw(r){payload=JSON.parse(r.prompt);return JSON.stringify(data)}};
+const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,AbortController,DOMException,
+ SillyTavern:{getContext:()=>ctx},console,fetch:async(url,opt)=>{
+ const body=JSON.parse(opt.body);requests.push(body);
+ if(mode==='wait'&&body.questions.attention)await new Promise(r=>release=r);
+ if(mode==='error')return {ok:false,status:429};
+ return {ok:true,json:async()=>({usage:{input_tokens:88,output_tokens:7},answers:Object.fromEntries(
+ Object.keys(body.questions).map(k=>[k,{type:'noul',noul:k==='attention'?1:.1}]))})};
+}};
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,`
+ Object.assign(globalThis,{watchReplies,sceneState,measure,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
+ liveUsage,liveInput,backfill,stamp,audienceResponse,renderDynamics,liveMode,resolveTime,eligibleRating,
+ setActive:active=>observer={chat:'one',character:0,active,connection:{endpoint:'mock',model:'test'}},
+ busy:()=>!!job});})();`),env);
+const tick=()=>new Promise(r=>setImmediate(r));
+const scene=()=>env.sceneState(ctx);
+async function run(type='normal',fail=false){
+ let aborted=false;
+ await env.nocDirector32(structuredClone(chat),10000,()=>aborted=true,type);
+ assert.equal(aborted,fail);
+}
+function end(){
+ events.MESSAGE_RECEIVED(chat.length-1);
+ events.GENERATION_ENDED();
+}
+const elements={},select=k=>elements[k]??={dataset:{}};
+let bar;
+function dashboard(){
+ env.document={querySelector:()=>({before:b=>bar=b}),getElementById:()=>bar,createElement:()=>({style:{},setAttribute(){},querySelector:select})};
+ env.refreshScene();
+ delete env.document;
+}
+const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
+(async()=>{
+ env.setActive(true);env.watchReplies(ctx);
+ await run();
+ assert.equal(payload.audienceMode,'live');
+ assert.equal(chat[1].extra.nocTime.day,3);
+ const r={mes:'Hello <!-- PRIVATE --> <!-- NOC32_REPORT {"elapsedMinutes":5} -->',swipe_id:0,swipe_info:[{},{}]};
+ chat.push(r);mode='wait';end();events.GENERATION_ENDED();
+ assert.equal(requests.length,1);assert(env.busy());dashboard();assert.equal(select('.noc-spinner').hidden,false);
+ assert.equal(select('.noc-score').textContent,'65/100');
+ assert.equal(env.readStamp(r),3887);
+ assert.equal(Object.keys(requests[0].questions).length,7);
+ assert(!JSON.stringify(requests).includes('PRIVATE'));
+ release();await tick();dashboard();
+ assert.equal(select('.noc-spinner').hidden,true);
+ assert.equal(scene().s.data.rating,66);
+ assert.match(env.decisionEntries(scene())[0].body,/88 \/ 7/);
+ mode='ok';await env.assessReply(ctx);assert.equal(requests.length,1);
+ await env.assessReply(ctx,true);assert.equal(scene().s.data.rating,66);assert.equal(requests.length,2);
+ mode='error';await env.assessReply(ctx,true);dashboard();
+ assert.equal(scene().s.data.rating,66);assert.match(select('.noc-rate-error').textContent,/429/);
+ assert.match(env.liveUsage(chat),/3 requests/);
+ const first=r.mes;
+ r.swipes=[first,'Alternative <!-- NOC32_REPORT {"elapsedMinutes":9} -->'];
+ env.backfill(ctx);assert.equal(r.swipe_info[1].extra.nocTime.absoluteMinutes,3891);
+ r.swipes[1]='Other answer';
+ await run('swipe');r.swipe_id=1;r.extra={};r.mes='Other answer';mode='ok';end();await tick();
+ assert.equal(env.readStamp(r),3883);
+ r.swipe_id=0;r.mes=first;r.extra=structuredClone(r.swipe_info[0].extra);events.MESSAGE_SWIPED();
+ assert.equal(env.readStamp(r),3887);await env.assessReply(ctx);assert.equal(requests.length,4);
+ await run('continue');r.mes+=' More words.';end();await tick();assert.equal(requests.length,5);
+ assert.equal(scene().s.data.rating,66);
+ mode='wait';const slow=env.assessReply(ctx,true);
+ const previous=r.extra.nocAudience;
+ chat.push({is_user:true,mes:'Moving forward'});events.MESSAGE_SENT();
+ await run();assert.equal(payload.now.day,3);assert.equal(payload.now.stamp.slice(11),'16:47');
+ release();await slow;assert.equal(previous,r.extra.nocAudience);assert(!env.busy());
+ chat.push({mes:'Finished'});mode='ok';end();await tick();
+ const time=env.readStamp(chat.at(-1));assert.equal(time,3888);
+ delete chat.at(-1).extra.nocTime;env.backfill(ctx);assert.equal(env.readStamp(chat.at(-1)),time);
+ chat.splice(0,chat.length,...JSON.parse(JSON.stringify(chat)));
+ chat[0].mes='Changed opening';events.MESSAGE_EDITED();
+ assert.equal(scene().source.clock,time);assert.equal(scene().s,undefined);
+ chat.push({is_user:true,mes:'Next'});await run();
+ assert.equal(payload.now.day,3);assert.equal(payload.now.stamp.slice(11),'16:48');
+ await run('regenerate');assert.equal(chat.at(-1).extra.nocTime.absoluteMinutes,time);
+ const count=requests.length;
+ events.GENERATION_STOPPED();chat.push({mes:'Partial'});end();assert.equal(requests.length,count);
+ chat.splice(-2);events.MESSAGE_DELETED();assert.equal(scene().source.clock,time);
+ assert.equal(env.stamp(3239).day,2);assert.equal(env.stamp(3240).day,3);
+ const context=Array.from({length:5},(_,i)=>[{is_user:true,mes:'x'.repeat(700)+i},{mes:'y'.repeat(2500)+i+'<!-- PRIVATE -->'}]).flat();
+ const input=env.liveInput(context,8);
+ assert.equal(input.action.length,600);assert.equal(input.reply.length,2400);
+ assert.equal(input.turns.map(t=>t.reply.at(-1)).join(''),'123');
+ const defaults=env.dynamics(ctx),base={data:{rating:65}};
+ assert.equal(Object.keys(defaults).length,10);
+ const scores=Object.fromEntries(Object.keys(requests[0].questions).map(k=>[k,.7]));
+ const measure=(plan,settings={})=>env.measure(plan,100,scores,{...defaults,...settings});
+ assert.equal(measure(base).breakdown.totalExact,65);
+ for(const key of Object.keys(scores)){
+  scores[key]=1;
+  assert.equal(measure(base,{[key]:0}).breakdown.totalExact,65);
+  assert.notEqual(measure(base).breakdown.totalExact,65);
+  scores[key]=.3;
+ }
+ scores.fatigue=scores.authenticity=1;
+ assert.equal(measure(base,{strength:0}).rating,65);
+ const loss=measure(base,{smoothing:0});assert.equal(loss.rating,60);assert.equal(loss.declineFrom,65);
+ assert.equal(measure(base,{threshold:6,smoothing:0}).declineFrom,null);
+ assert.equal(measure(base).declineFrom,null);
+ const pending={...loss,data:{rating:60}};
+ const action={rating:60,intervention:'Announcement',naturalBreak:false};
+ assert(!env.audienceResponse(pending,action,true).event);action.naturalBreak=true;
+ assert(env.audienceResponse(pending,action,true).event);
+ const spent=measure({...pending,responded:true,declineFrom:null});assert(spent.responded&&!spent.declineFrom);
+ scores.fatigue=scores.authenticity=0;scores.attention=1;
+ assert.equal(measure(pending,{smoothing:0}).declineFrom,null);
+ assert.equal(measure({...pending,responded:true},{smoothing:0}).responded,false);
+ const inputs=Object.keys(defaults).map(control=>({dataset:{control},previousElementSibling:{}}));
+ const menu=select('.noc-dynamics'),reset={},status={};
+ Object.assign(menu,{querySelector:k=>k==='button'?reset:status,querySelectorAll:()=>inputs});
+ env.renderDynamics(bar,ctx,true);inputs[0].value=155;menu.onchange({target:inputs[0]});
+ assert.equal(env.dynamics(ctx).attention,155);assert.equal(env.dynamics({chatMetadata:{}}).attention,100);
+ reset.onclick();assert.equal(env.dynamics(ctx).attention,100);
+ env.renderDynamics(bar,ctx,false);assert(inputs.every(i=>i.disabled));
+ chat.splice(0,chat.length,{mes:'Old opening'},{is_user:true,mes:'One'},{mes:'A'},{is_user:true,mes:'Two'},{mes:'B'},{is_user:true,mes:'Three'});
+ assert(scene().source.missing);await run('normal',true);assert(saves>0);
+ const audienceCount=()=>requests.filter(r=>r.questions.attention).length;
+ const originalCount=audienceCount();
+ chat.at(-1).mes='(OOC: Set the clock to 2025-07-14 at 16:42.)';
+ Object.assign(data,{minutes:0,clockCorrection:{time:'16:42',dayOffset:2,only:true}});
+ await run();assert.equal(payload.clockUnknown,true);
+ chat.push({mes:'Fixed.'});end();await tick();
+ assert.equal(env.readStamp(chat.at(-2)),3882);assert.equal(env.readStamp(chat.at(-1)),3882);
+ assert.equal(audienceCount(),originalCount);
+ delete data.clockCorrection;data.transition='pause';
+ chat.push({is_user:true,mes:'(OOC: What are the rules?)'});
+ await run();chat.push({mes:'Here are the rules.'});end();await tick();
+ assert.equal(env.readStamp(chat.at(-1)),3882);assert.equal(audienceCount(),originalCount);
+ data.transition='scene';data.minutes=1;
+ chat.push({is_user:true,mes:'Hello'});await run();chat.push({mes:'Scene.'});mode='wait';end();
+ assert(env.busy());id='two';events.CHAT_CHANGED();release();await tick();
+ assert(!env.busy());assert(!chat.at(-1).extra.nocAudience);id='one';
+ const savedCount=audienceCount();
+ env.setActive(false);await env.assessReply(ctx,true);assert.equal(audienceCount(),savedCount);
+ console.log('PASS. Saved clocks, swipe timing, live requests, stale results, dashboard, dynamics and production (mocked).');
+})().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>clearTimeout(watchdog));

@@ -274,7 +274,7 @@ const fields=[{}, {}, {}, {parentElement:{}}, {}];
 const panel={append(){}},out={};
 const ui=vm.runInNewContext(code.slice(code.indexOf('const nocFormat='),code.indexOf('function reviewInput('))+
  code.slice(code.indexOf(' const controls='),code.indexOf(" const restoreMode=decisionManager(root"))+';({loadShow,target,show})',
- {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},chatTitle:{},panel,out,pending:false,resetTraces(){},restoreMode(){},refreshScene(){},hash:()=>1});
+ {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},chatTitle:{},panel,out,pending:false,backfill(){},resetTraces(){},restoreMode(){},refreshScene(){},hash:()=>1});
 const [active,format,description,days,apply]=fields;
 assert(active.checked);
 current.characters=[{name:'Anyone',data:{description:'PRIVATE unrelated instructions'}}];

@@ -102,9 +102,11 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  await next('offline');
  assert.equal(payload.history.length,10);
  assert.equal(last().input,last().originalInput);
+ reset();state().checkedAt=state().clock-119;await next();
+ assert(last().jev.sent,'Live ratings do not require a scheduled Director check');
  const guards=[
   ['manual',()=>env.ratingRequests.add(env.ratingKey(ctx)),/Manual/],
-  ['quota',p=>p.checkedAt=p.clock-119,/Rating/],
+
   ['cast',p=>p.review=p.clock-29,/Offscreen/],
   ['cutaway',p=>p.cutSince=p.clock-89,/Cutaway/],
   ['admission',p=>p.admit=true,/Arrival/],

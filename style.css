@@ -437,3 +437,31 @@
 #noc33 legend {display:none}
 #noc33 [role=status]:not(:empty) {margin-top:8px;font-size:.92em;overflow-wrap:anywhere}
 #noc33 pre:empty,#noc33 [hidden] {display:none!important}
+
+/* Live audience controls */
+#noc33-scene .noc-spinner:not([hidden]) {
+  display:inline-block;
+  width:1em;height:1em;
+  border:2px solid var(--mint-line);
+  border-top-color:var(--mint);
+  border-radius:50%;
+  animation:noc-spin .75s linear infinite;
+}
+@keyframes noc-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {
+  #noc33-scene .noc-spinner:not([hidden]) {animation:none;border-style:dotted}
+}
+#noc33-scene .noc-rate-actions {display:flex;flex-wrap:wrap;align-items:center}
+#noc33-scene .noc-gear {color:var(--mint);padding:3px 5px;font-size:.88em}
+#noc33-scene .noc-rate-error {color:var(--amber);font-size:.85em;max-width:18em}
+#noc33-scene .noc-dynamics:not([hidden]) {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
+  gap:10px;padding:12px;background:var(--well);align-items:center;
+}
+#noc33-scene .noc-dynamics label {display:block;padding:8px;background:var(--tile);border-radius:8px}
+#noc33-scene .noc-dynamics output {float:right;color:var(--mint)}
+#noc33-scene .noc-dynamics input {width:100%;display:block;accent-color:var(--mint)}
+#noc33-scene .noc-dynamics span {font-size:.88em;color:var(--soft)}
+#noc33-scene .noc-dynamics button {border:1px solid var(--mint-line)}
+#noc33-scene .noc-rate-actions .noc-recalc {width:auto;flex:1}
+#noc33-scene .noc-dynamics[hidden],#noc33-scene .noc-spinner[hidden] {display:none}
