@@ -20,7 +20,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  Object.keys(body.questions).map(k=>[k,{type:'noul',noul:k==='attention'?1:.1}]))})};
 }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,`
- Object.assign(globalThis,{watchReplies,sceneState,measure,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
+ Object.assign(globalThis,{watchReplies,sceneState,measure,ratingStatistics,scoreAudience,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
  liveUsage,liveInput,backfill,stamp,audienceResponse,renderDynamics,liveMode,resolveTime,eligibleRating,
  setActive:active=>observer={chat:'one',character:0,active,connection:{endpoint:'mock',model:'test'}},
  busy:()=>!!job});})();`),env);
@@ -52,25 +52,39 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  chat.push(r);mode='wait';end();events.GENERATION_ENDED();
  assert.equal(requests.length,1);assert(env.busy());dashboard();assert.equal(select('.noc-spinner').hidden,false);
  assert.equal(select('.noc-score').textContent,'65/100');
+ const panel=select('.noc-statistics'),toggle=select('.noc-stats');
+ panel.hidden=true;
+ toggle.setAttribute=(key,value)=>toggle[key]=value;
+ toggle.onclick();
+ assert.equal(toggle['aria-expanded'],'true');
+ assert.match(panel.textContent,/No live measurements/);
  assert.equal(env.readStamp(r),3887);
  assert.equal(Object.keys(requests[0].questions).length,7);
  assert(!JSON.stringify(requests).includes('PRIVATE'));
  release();await tick();dashboard();
  assert.equal(select('.noc-spinner').hidden,true);
  assert.equal(scene().s.data.rating,66);
+ assert.match(panel.innerHTML,/★ Attention.*100%.*\+1\.13.*Rating change \+1\.13/);
+ ctx.chatMetadata.nocAudience={attention:0};dashboard();
+ assert.match(panel.innerHTML,/★ Attention/);
+ delete ctx.chatMetadata.nocAudience;
  assert.match(env.decisionEntries(scene())[0].body,/88 \/ 7/);
  mode='ok';await env.assessReply(ctx);assert.equal(requests.length,1);
  await env.assessReply(ctx,true);assert.equal(scene().s.data.rating,66);assert.equal(requests.length,2);
  mode='error';await env.assessReply(ctx,true);dashboard();
  assert.equal(scene().s.data.rating,66);assert.match(select('.noc-rate-error').textContent,/429/);
+ panel.textContent='';dashboard();assert.match(panel.textContent,/No live measurements/);
  assert.match(env.liveUsage(chat),/3 requests/);
  const first=r.mes;
  r.swipes=[first,'Alternative <!-- NOC32_REPORT {"elapsedMinutes":9} -->'];
  env.backfill(ctx);assert.equal(r.swipe_info[1].extra.nocTime.absoluteMinutes,3891);
  r.swipes[1]='Other answer';
  await run('swipe');r.swipe_id=1;r.extra={};r.mes='Other answer';mode='ok';end();await tick();
+ panel.innerHTML='';dashboard();assert.match(panel.innerHTML,/★ Attention/);
  assert.equal(env.readStamp(r),3883);
  r.swipe_id=0;r.mes=first;r.extra=structuredClone(r.swipe_info[0].extra);events.MESSAGE_SWIPED();
+ panel.textContent='';dashboard();assert.match(panel.textContent,/No live measurements/);
+ toggle.onclick();assert(panel.hidden);
  assert.equal(env.readStamp(r),3887);await env.assessReply(ctx);assert.equal(requests.length,4);
  await run('continue');r.mes+=' More words.';end();await tick();assert.equal(requests.length,5);
  assert.equal(scene().s.data.rating,66);
@@ -99,6 +113,24 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  const defaults=env.dynamics(ctx),base={data:{rating:65}};
  assert.equal(Object.keys(defaults).length,10);
  const scores=Object.fromEntries(Object.keys(requests[0].questions).map(k=>[k,.7]));
+ const settings={...defaults,attention:200,strength:150};
+ const sample={...scores,attention:1,fatigue:1,chemistry:.85};
+ const prior={...base,impulses:{live:3,show:1,social:-1}};
+ const result=env.measure(prior,100,sample,settings);
+ const stats=env.ratingStatistics(result,true,{result,settings,metrics:{scores:sample}},prior);
+ assert.equal(stats.carry,.25);
+ assert.deepEqual(Array.from(stats.items,x=>Number(x.points.toFixed(4))),[3.375,0,0,1.3125,0,-2.8125,0]);
+ assert.equal(stats.items.reduce((n,x)=>n+x.points,stats.carry).toFixed(2),result.audienceResult.delta.toFixed(2));
+ const capped=env.measure({data:{rating:100}},100,sample,settings);
+ assert.equal(capped.audienceResult.delta,0);
+ assert.equal(env.ratingStatistics(capped,true,{result:capped,settings,metrics:{scores:sample}},base).items[0].points,
+  stats.items[0].points);
+ const fixed={audienceResult:{delta:0},breakdown:env.scoreAudience({live:Array(8).fill(90),show:Array(8).fill(60),social:Array(8).fill(30)})};
+ const regular=env.ratingStatistics(fixed,false);
+ assert.equal(regular.items.length,8);assert.equal(regular.items[0].value,60);
+ assert.equal(regular.items[0].points,15.1);
+ assert.equal(regular.items.reduce((n,x)=>n+x.points,0).toFixed(2),'60.00');
+ assert.equal(env.ratingStatistics({},false),undefined);
  const measure=(plan,settings={})=>env.measure(plan,100,scores,{...defaults,...settings});
  assert.equal(measure(base).breakdown.totalExact,65);
  for(const key of Object.keys(scores)){

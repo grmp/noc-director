@@ -122,6 +122,10 @@ Only an active chat binding selects `audienceMode=live`. Keep the common Directo
 
 `resolved` overlays the selected result on the time-resolved plan. A manual retry or continuation recomputes from the unchanged plan. `cancelRating` invalidates in-flight work. Check session, chat, user, plan, selected reply, swipe and history before committing. A canceled request can still incur usage. The player-side usage summary keeps input estimates when actual counts are unavailable. `renderDynamics` uses chat metadata and snapshots the controls at dispatch. Run `node live-smoke.cjs` for mocked event, timing, scoring, cancellation, UI and persistence checks. Verify provider behavior and SillyTavern event order in a playtest.
 
+### Rating statistics (3.18.1)
+
+`refreshScene` supplies `renderStatistics` with the resolved scene and selected reply. `ratingStatistics` uses that reply's saved scores and settings with the original plan's impulses. Share `liveEffect` and `livePoints` with `measure`. Average contributions before channel limits and show the recorded delta separately. A failed retry can retain the result without valid scores. Show unavailable in that case or when the selected measurement does not match the displayed state. Outside live mode, use committed `breakdown.scores` and keep `ratingCriteria` in weight order. No new saved fields or model inputs. Run `node live-smoke.cjs` for both modes.
+
 ### Director scoring outside live mode
 
 - Outside live mode the model estimates eight factors for each audience from available footage. `scoreAudience` validates integer arrays, applies `audienceWeights` and rounds the combined score once. Keep the [weight table](README.md#audience-and-scene-pacing), prompt order and smoke assertions aligned. Adult chemistry is the largest overall factor and is independent of romance.

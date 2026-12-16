@@ -996,14 +996,16 @@ function liveMode(c){
  return o.liveAudience&&o.enabled&&target(c);
 }
 const rounded=n=>Math.round(n*100)/100;
+const liveEffect=(score,multiplier)=>Math.max(0,(score-.70)/.30)*multiplier/100;
+const livePoints=(weight,effect,i)=>weight*effect*(i<5 ? 0.1 : -0.25);
 function measure(plan,clock,scores,settings){
  const channels={},changes={},impulses={},from=plan.data.rating??65;
  const previous=plan.breakdown?.channels;
- const effect=Object.keys(factors).map(k=>Math.max(0,(scores[k]-.70)/.30)*settings[k]/100);
+ const effect=Object.keys(factors).map(k=>liveEffect(scores[k],settings[k]));
  for(const [key,weights] of Object.entries(liveWeights)){
   const start=previous?.[key]??from;
   // Positive weights sum to 80 and penalties to 20.
-  const raw=weights.reduce((sum,w,i)=>sum+w*effect[i]*(i<5 ? 0.1 : -0.25),0)*settings.strength/100;
+  const raw=weights.reduce((sum,w,i)=>sum+livePoints(w,effect[i],i),0)*settings.strength/100;
   const mix=settings.smoothing/100;
   const impulse=raw*(1-mix)+(plan.impulses?.[key]??0)*mix;
   const next=Math.max(0,Math.min(100,start+Math.max(-5,Math.min(8,impulse))));
@@ -1132,6 +1134,57 @@ function liveUsage(rows){
  return 'Live audience · '+calls.length+' requests · input / output '+sum('input')+' / '+sum('output')+
   ' · '+calls.filter(a=>!a.reported).length+' without usage (estimated input, output unknown)';
 }
+const ratingCriteria=['Sex appeal and chemistry','Emotional attachment','Suspense','Rivalry','Romance','Novelty','Authenticity','Humor'];
+function ratingStatistics(state,online,entry,plan){
+ const mean=(weights,fn)=>Object.keys(weights).reduce((sum,key)=>sum+fn(key),0)/3;
+ if(!state?.audienceResult)return;
+ if(!online){
+  const scores=state.breakdown?.scores;
+  if(!Object.keys(audienceWeights).every(k=>scores?.[k]?.length===ratingCriteria.length&&
+    ratingCriteria.every((_,i)=>Number.isFinite(scores[k][i]))))return;
+  return {items:ratingCriteria.map((name,i)=>({name,value:mean(audienceWeights,k=>scores[k][i]),
+   points:mean(audienceWeights,k=>scores[k][i]*audienceWeights[k][i]/100)}))};
+ }
+ if(!plan||entry?.error||entry?.result?.audienceResult!==state.audienceResult)return;
+ const scores=entry.metrics?.scores,s=entry.settings;
+ if(!Object.keys(factors).every(k=>Number.isFinite(scores?.[k])&&Number.isFinite(s?.[k]))||
+    !Number.isFinite(s.strength)||!Number.isFinite(s.smoothing))return;
+ const mix=s.smoothing/100;
+ const items=Object.keys(factors).map((k,i)=>{
+  const effect=liveEffect(scores[k],s[k]);
+  const points=mean(liveWeights,key=>livePoints(liveWeights[key][i],effect,i))*s.strength/100*(1-mix);
+  return {name:k==='authenticity'?'Authenticity penalty':factors[k][0],value:scores[k]*100,points};
+ });
+ return {items,carry:mean(liveWeights,key=>plan.impulses?.[key]??0)*mix};
+}
+function renderStatistics(bar,scene,online,entry){
+ const panel=bar.querySelector('.noc-statistics'),toggle=bar.querySelector('.noc-stats');
+ toggle.onclick=()=>{
+  panel.hidden=!panel.hidden;
+  toggle.setAttribute('aria-expanded',String(!panel.hidden));
+  if(!panel.hidden)renderStatistics(bar,scene,online,entry);
+ };
+ if(panel.hidden)return;
+ const stats=ratingStatistics(scene.s,online,entry,scene.rows.at(-2)?.extra?.[memo]);
+ if(!stats){
+  panel.textContent=online?'No live measurements available for this reply.':'No factor scores available yet.';
+  return;
+ }
+ const signed=n=>(rounded(n)>0?'+':'')+rounded(n).toFixed(2);
+ const items=stats.items.sort((a,b)=>Math.abs(b.points)-Math.abs(a.points));
+ const max=Math.abs(items[0].points);
+ const high=items.find(x=>x.points>0),low=items.find(x=>x.points<0);
+ const rows=items.map(({name,value,points})=>{
+  const top=points!==0&&(points===high?.points||points===low?.points);
+  const width=max?Math.abs(points)/max*100:0;
+  return '<div class="noc-factor" data-dir="'+(points>0?'up':points<0?'down':'flat')+'">'+
+   '<span>'+(top?'<b>★ '+name+'</b>':name)+'</span><span>'+rounded(value)+(online?'%':'')+'</span>'+
+   '<span class="noc-track"><i style="width:'+width+'%"></i></span><span>'+signed(points)+'</span></div>';
+ }).join('');
+ panel.innerHTML='<div class="noc-factor"><b>Criterion</b><b>'+(online?'Signal':'Avg /100')+'</b><span></span><b>Points</b></div>'+
+  rows+'<div class="noc-stat-note">'+(online?'Before limits · Previous movement '+signed(stats.carry):
+   'Weighted points in the last rating')+'</div><strong>Rating change '+signed(scene.s.audienceResult.delta)+'</strong>';
+}
 function renderDynamics(bar,c,enabled){
  const menu=bar.querySelector('.noc-dynamics'),toggle=bar.querySelector('.noc-gear');
  if(!menu.querySelector)return;
@@ -1186,6 +1239,7 @@ function refreshScene(){
     </details></div>
     <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span></div>
      <div class="noc-rate-actions"><button type="button" class="noc-gear" aria-expanded="false">⚙ Dynamics</button>
+     <button type="button" class="noc-stats" aria-expanded="false" aria-controls="noc-statistics">📊 Statistics</button>
      <button type="button" class="noc-recalc"></button></div><div class="noc-rate-error" role="status"></div></div>
     <div>
      <details class="noc-event" name="noc-scene-panel">
@@ -1197,6 +1251,7 @@ function refreshScene(){
      </details>
     </div>
    </div>
+   <div id="noc-statistics" class="noc-statistics" hidden></div>
    <div class="noc-dynamics" hidden></div>
    <div class="noc-tools">
     <span class="noc-status" role="status"></span>
@@ -1235,6 +1290,7 @@ function refreshScene(){
  bar.querySelector('.noc-spinner').hidden=!busy;
  bar.querySelector('.noc-rate-error').textContent=online&&!busy&&entry?.error?'Rating held · '+entry.error:'';
  renderDynamics(bar,c,online);
+ renderStatistics(bar,scene,online,entry);
  if(online){
   button.dataset.queued='false';
   button.textContent='Recalculate';

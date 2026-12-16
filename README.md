@@ -141,6 +141,14 @@ Only player messages that reach the generation interceptor can be reviewed. Slas
 
 ## Audience and scene pacing
 
+### Rating statistics
+
+After updating to 3.18.1, reload SillyTavern and open **📊 Statistics** beside **⚙ Dynamics**. The panel starts closed and reads saved measurements without a request. Rows are ordered by absolute influence. A star marks the strongest gain and penalty, including ties. Bars are relative to the largest contribution.
+
+In live mode, **Signal** is the selected reply's measured probability. **Points** includes the saved multipliers, strength and smoothing across all three channels. At defaults, 100% Attention contributes +1.13 points, while 70% contributes zero. **Previous movement** shows the part carried forward by smoothing. **Rating change** includes channel limits and rounding, so it can differ from the sum shown. Switching replies updates the panel. Missing measurements or a failed recalculation can leave the rating visible without a breakdown.
+
+Outside live mode, **Avg /100** averages the three channel estimates for each of the eight factors. **Points** shows each factor's weighted share of the last committed rating. The change since the preceding rating appears separately.
+
 ### Live ratings
 
 With **Active review filter** and a working connection, a spinner in Rating marks one asynchronous System One request after each completed in-game reply with a valid plan. You can play immediately. The existing rating stays visible until the result arrives. A new turn, edit, changed swipe or chat switch discards late results. A failed call shows a short status and keeps the previous score. There is no automatic retry or replacement Director call.

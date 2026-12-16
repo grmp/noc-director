@@ -452,7 +452,26 @@
   #noc33-scene .noc-spinner:not([hidden]) {animation:none;border-style:dotted}
 }
 #noc33-scene .noc-rate-actions {display:flex;flex-wrap:wrap;align-items:center}
-#noc33-scene .noc-gear {color:var(--mint);padding:3px 5px;font-size:.88em}
+#noc33-scene :is(.noc-gear,.noc-stats) {color:var(--mint);padding:3px 5px;font-size:.88em}
+#noc33-scene .noc-stats[aria-expanded=true] {background:var(--mint-bg);border-radius:6px}
+#noc33-scene .noc-statistics[hidden] {display:none}
+#noc33-scene .noc-statistics {padding:8px 12px;background:var(--well);font-size:.94em}
+#noc33-scene .noc-factor {
+  display:grid;grid-template-columns:minmax(0,14em) 5em minmax(32px,1fr) 5em;
+  align-items:center;gap:8px;text-align:right;padding:3px 0;
+}
+#noc33-scene .noc-factor>:first-child {text-align:left}
+#noc33-scene .noc-factor[data-dir] {--signal:var(--soft)}
+#noc33-scene .noc-factor[data-dir=up] {--signal:var(--mint)}
+#noc33-scene .noc-factor[data-dir=down] {--signal:var(--red)}
+#noc33-scene .noc-factor :is(span:last-child,span b) {color:var(--signal)}
+#noc33-scene .noc-track {height:6px;background:#ffffff20;border-radius:4px;overflow:hidden}
+#noc33-scene .noc-track i {display:block;height:100%;background:var(--signal);border-radius:inherit}
+#noc33-scene .noc-stat-note {color:var(--soft);border-top:1px solid var(--line);margin-top:5px;padding:5px 0}
+@container (max-width:480px) {
+  #noc33-scene .noc-factor {grid-template-columns:1fr 5em 5em;gap:3px}
+  #noc33-scene .noc-factor>:nth-child(3) {grid-column:1/-1;grid-row:2}
+}
 #noc33-scene .noc-rate-error {color:var(--amber);font-size:.85em;max-width:18em}
 #noc33-scene .noc-dynamics:not([hidden]) {
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
@@ -463,5 +482,5 @@
 #noc33-scene .noc-dynamics input {width:100%;display:block;accent-color:var(--mint)}
 #noc33-scene .noc-dynamics span {font-size:.88em;color:var(--soft)}
 #noc33-scene .noc-dynamics button {border:1px solid var(--mint-line)}
-#noc33-scene .noc-rate-actions .noc-recalc {width:auto;flex:1}
+#noc33-scene .noc-rate-actions .noc-recalc {width:auto;flex:1 0 100%}
 #noc33-scene .noc-dynamics[hidden],#noc33-scene .noc-spinner[hidden] {display:none}
