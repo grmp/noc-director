@@ -3,14 +3,16 @@ process.chdir(__dirname);
 const code=fs.readFileSync('index.js','utf8');
 // Exercise the real change handler and reload serialized settings.
 {
- const ctx={extensionSettings:{},saveSettingsDebounced(){}}, fields={};
- const sandbox={get:()=>ctx,fields,panel:{append(){}},out:{},document:{createElement:()=>({style:{},append(){}})}};
- const reload=vm.runInNewContext(code.slice(code.indexOf('const defaults='),code.indexOf('const config='))+code.match(/const config=.*;/)[0]+
+ const ctx={extensionSettings:{nocDirector33:{interval:"always",inspector:false}},saveSettingsDebounced(){}}, fields={};
+ const sandbox={config:()=>({interval:"auto",inspector:true}),get:()=>ctx,fields,panel:{append(){}},out:{},document:{createElement:()=>({style:{},append(){}})}};
+ const reload=vm.runInNewContext(code.slice(code.indexOf('const defaults='),code.indexOf('const accountConfig='))+code.match(/const accountConfig=.*;/)[0]+
   code.slice(code.indexOf(' function save(k,value)'),code.indexOf(" field('enabled'"))+
-  "field('skip','Short turns to skip',[0,8]); (c)=>config(c).skip",sandbox);
+  "field('skip','Short turns to skip',[0,8]); (c)=>accountConfig(c).skip",sandbox);
  for(const [input,expected] of [[0,0],[8,8],[9,8],[NaN,2]]){
   fields.skip.valueAsNumber=input;
   fields.skip.onchange();
+  assert.equal(ctx.extensionSettings.nocDirector33.interval,"always");
+  assert.equal(ctx.extensionSettings.nocDirector33.inspector,false);
   assert.equal(fields.skip.value,String(expected));
   assert.equal(reload(JSON.parse(JSON.stringify(ctx))),expected);
  }
@@ -92,18 +94,22 @@ data.minutes=1;
 chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'"Do we leave tomorrow morning?"'});
 assert.match(await run(),/T22:12/);
 chat.push({mes:'Lights out.'},{is_user:true,mes:'Early morning, I rise and step outside.'});
+data.transition='skip';data.minutes=551;
 const dawn=await run();
 assert.equal(system,sharedPolicy);
-assert.equal(input.overnightGap,468);
-assert.match(dawn,/T06:00"\n- day = 2/);
+assert.equal(input.possibleMissedMorning,true);
+assert.match(dawn,/T07:23"\n- day = 2/);
 assert.equal(await run('regenerate'),dawn);
 chat.push({mes:'Daylight.'},{is_user:true,mes:'I cross the garden.'});
-assert.match(await run(),/T06:01/);
+data.transition='scene';data.minutes=1;
+assert.match(await run(),/T07:24/);
 chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'I sit down.'});
 data.place='Courtyard, morning light';
 await run();
 chat.push({mes:'A door opens.'},{is_user:true,mes:'"Yes"'});
+data.minutes=468;data.transition='skip';
 assert.match(await run(),/T06:00"\n- day = 2/);
+assert.equal(input.possibleMissedMorning,true);
 // The model decides intent and duration. No phrase-based time defaults.
 chat.push({mes:'Breakfast.'},{is_user:true,mes:'**(OOC: Skip some time, narrate it.)**'});
 data.transition='montage';data.minutes=30;
@@ -197,23 +203,34 @@ const {ratingLabel,ratingDetails}=vm.runInNewContext(code.slice(code.indexOf('fu
 assert.equal(ratingLabel(null),'Rating 65/100 ➡️');
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 const oldCheck=saved().checkedAt;
-await assess(scores(90),119);
+// Small shifts stay held between checks, regardless of an invented total.
+await assess(scores(60),10);
 assert.equal(saved().data.rating,57);
 assert.equal(saved().checkedAt,oldCheck);
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 assert.equal(input.lastAudienceResult.delta,-4);
-await assess(scores(90),1);
+// A strong measured shift commits before the interval ends and restarts the interval.
+await assess(scores(90),20);
 assert.equal(saved().data.rating,90);
-assert.equal(saved().checkedAt,oldCheck+120);
+assert.match(saved().assessment,/Strong shift/);
+assert.equal(saved().checkedAt,oldCheck+30);
 assert.equal(ratingLabel(saved()),'Rating 90/100 📈 (+33)');
-assert.match(ratingDetails(saved()),/120 min.*\n.*Live 90 .\+33/);
-await assess(scores(90),1,true);
-assert.equal(ratingLabel(saved()),'Rating 90/100 ➡️');
-assert.equal(saved().checkedAt,oldCheck+121);
-assert.match(ratingDetails(saved()),/Major event/);
-await assess(scores(10),119);
+assert.match(ratingDetails(saved()),/Strong shift.*\n.*Live 90 .\+33/);
+// The scheduled 120-minute check still applies to small shifts.
+await assess(scores(86),119);
 assert.equal(saved().data.rating,90);
-assert.equal(saved().checkedAt,oldCheck+121);
+assert.equal(saved().checkedAt,oldCheck+30);
+await assess(scores(86),1);
+assert.equal(saved().data.rating,86);
+assert.equal(saved().checkedAt,oldCheck+150);
+assert.match(ratingDetails(saved()),/120 min.*\n.*Live 86 .-4/);
+await assess(scores(90),1,true);
+assert.equal(ratingLabel(saved()),'Rating 90/100 📈 (+4)');
+assert.equal(saved().checkedAt,oldCheck+151);
+assert.match(ratingDetails(saved()),/Major event/);
+await assess(scores(94),119);
+assert.equal(saved().data.rating,90);
+assert.equal(saved().checkedAt,oldCheck+151);
 for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
  const a=scores(0);
  for(const values of Object.values(a))values[i]=100;
@@ -232,22 +249,23 @@ assert.equal(saved().data.rating,5);
 assert.match(saved().assessment,/Invalid scores/);
 await assess(scores(100),1);
 assert.equal(saved().data.rating,100);
-// The selected narrator report can move a scheduled check back below threshold.
+// A strong shift commits immediately and survives a selected narrator report,
+// even when the report moves the scheduled check back below the interval threshold.
 await assess(scores(50),120);
 assert.equal(saved().data.rating,50);
 chat.push({mes:passage(100)},{is_user:true,mes:'I wait.'});
-data.minutes=19;data.audience=scores(40);
+data.minutes=19;data.audience=scores(97);
 await run();
-assert.equal(saved().data.rating,100);
-assert.equal(ratingLabel(saved()),'Rating 100/100 📈 (+95)');
+assert.equal(saved().data.rating,97);
+assert.equal(ratingLabel(saved()),'Rating 97/100 📈 (+47)');
 await assess(scores(80),1);
 assert.equal(saved().data.rating,80);
 // Exercise the chat controls against separate metadata stores without a browser.
 const fields=[{}, {}, {}, {parentElement:{}}, {}];
 const panel={append(){}},out={};
 const ui=vm.runInNewContext(code.slice(code.indexOf('const nocFormat='),code.indexOf('function reviewInput('))+
- code.slice(code.indexOf(' const controls='),code.indexOf(" field('inspector'"))+';({loadShow,target,show})',
- {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},panel,out,pending:false,resetTraces(){},refreshScene(){},hash:()=>1});
+ code.slice(code.indexOf(' const controls='),code.indexOf(" const restoreMode=decisionManager(root"))+';({loadShow,target,show})',
+ {get:()=>current,document:{createElement:()=>({querySelectorAll:()=>fields})},chatTitle:{},panel,out,pending:false,resetTraces(){},restoreMode(){},refreshScene(){},hash:()=>1});
 const [active,format,description,days,apply]=fields;
 assert(active.checked);
 current.characters=[{name:'Anyone',data:{description:'PRIVATE unrelated instructions'}}];
@@ -405,6 +423,22 @@ for(let n=0;n<120;n++){
  permutations.add(sequence.join(''));
 }
 assert.equal(permutations.size,120);
+// The chain cache must reproduce the uncached chain across every mutation.
+{
+ const fp=vm.runInNewContext(code.slice(code.indexOf('function hash('),code.indexOf('// The show day starts'))+';fingerprint');
+ const fresh=rows=>{let h=2166136261;return rows.map(r=>{const v=JSON.stringify([!!r.is_user,r.mes]);for(let i=0;i<v.length;i++)h=Math.imul(h^v.charCodeAt(i),16777619);return h>>>0})};
+ const rows=Array.from({length:8},(_,i)=>({is_user:i%2===0,mes:'text '+i}));
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(rows.slice(0,5))],fresh(rows.slice(0,5)));
+ rows[4].mes='edited';
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ rows.splice(2,1);
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ rows.splice(1,0,{is_user:true,mes:'inserted'});
+ assert.deepEqual([...fp(rows)],fresh(rows));
+ assert.deepEqual([...fp(structuredClone(rows))],fresh(rows));
+}
 current.chatMetadata={};
 current.characters[0].data={extensions:{noc32:{active:true,pairIndex:119}}};
 chat.splice(0,chat.length,{mes:'The opening.'},{is_user:true,mes:'I arrive.'});
@@ -521,7 +555,7 @@ global.document={
  createElement:()=>({style:{},setAttribute(){},querySelector:select})
 };
 chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I arrive.'});
-Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(80),
+Object.assign(data,{minutes:10,transition:'scene',majorResolution:false,audience:scores(69),
  nextEvent:{stamp:'2025-07-12T14:00',approximate:true}});
 await run();
 const recalc=select('.noc-recalc'),meter=select('progress'),countdown=select('.noc-countdown');
@@ -544,15 +578,15 @@ chat.push({mes:'Quiet.'},{is_user:true,mes:'"Yes"'});
 data.nextEvent.approximate=false;
 assert(!(await run()).includes('14:00'));
 assert.equal(saved().assessment,'Manual');
-assert.equal(saved().data.rating,80);
+assert.equal(saved().data.rating,69);
 assert.equal(meter.value,20);
 assert.equal(countdown.textContent,'1 h 40 min');
 assert.match(recalc.textContent,/Recalculate/);
 chat.push({mes:'Quiet. <!-- NOC32_REPORT {"elapsedMinutes":5} -->'});
 await run('continue');
 assert.equal(meter.value,15);
-assert.equal(select('.noc-score').textContent,'80/100');
-assert.equal(select('.noc-trend').textContent,'↑ +15');
+assert.equal(select('.noc-score').textContent,'69/100');
+assert.equal(select('.noc-trend').textContent,'↑ +4');
 assert.match(select('.noc-scene-info').textContent,/Cutaway timer · 15 min/);
 assert.match(select('.noc-scene-info').textContent,/120 min remaining/);
 assert.match(select('#noc-audience div').textContent,/Manual · Day 1 · 12:15/);

@@ -360,6 +360,12 @@
 }
 #noc33-scene .noc-scene-info {font-size:.92em}
 #noc33-scene #noc-audience>div {color:var(--soft);font-size:.92em}
+#noc33-scene #noc-decisions>div {max-height:34vh;white-space:normal}
+#noc33-scene #noc-decisions .noc-usage {white-space:pre-wrap;color:var(--mint);line-height:1.55;padding:4px 8px 8px;overflow-wrap:anywhere}
+#noc33-scene #noc-decisions details+details {border-top:1px solid var(--line)}
+#noc33-scene #noc-decisions details>summary {color:var(--soft);font-size:.92em;white-space:normal}
+#noc33-scene #noc-decisions details[open]>summary {color:var(--mint)}
+#noc33-scene #noc-decisions details>div {border:0;background:transparent;max-height:none;overflow-wrap:anywhere;line-height:1.55;padding:0 8px}
 #noc33-scene #noc-inspector>div {white-space:normal}
 #noc33-scene #noc-inspector select {width:100%;margin-bottom:6px}
 #noc33-scene #noc-inspector details {margin-top:6px}
@@ -412,3 +418,22 @@
   #noc33-scene .noc-event-heading::after,
   #noc33-scene .noc-tools>details>summary::after {transition:none}
 }
+
+/* Extension settings */
+#noc33 .inline-drawer-content > div {padding:8px 0}
+#noc33 details,#noc33 fieldset,#noc33 .noc-mode {min-width:0;margin:0}
+#noc33 details {border-top:1px solid #8885}
+#noc33 summary {cursor:pointer;padding:10px 0;font-weight:600;overflow-wrap:anywhere}
+#noc33 details[open] > summary {color:var(--SmartThemeQuoteColor,inherit)}
+#noc33 details > :not(summary),#noc33 fieldset > label {margin-bottom:8px}
+#noc33 .noc-mode {padding:12px;border:1px solid #78e3ca55;background:#78e3ca0c;border-radius:10px}
+#noc33 .noc-mode > label {display:grid;gap:6px;font-weight:600}
+#noc33 .noc-mode details {margin-top:10px}
+#noc33 .noc-mode details:not([open]) summary {padding-bottom:0}
+#noc33 .noc-mode .menu_button {width:100%}
+#noc33 small,#noc33 fieldset label:not(.checkbox_label) {display:block;line-height:1.45}
+#noc33 small {opacity:.85}
+#noc33 fieldset {border:0;padding:0}
+#noc33 legend {display:none}
+#noc33 [role=status]:not(:empty) {margin-top:8px;font-size:.92em;overflow-wrap:anywhere}
+#noc33 pre:empty,#noc33 [hidden] {display:none!important}
