@@ -249,14 +249,15 @@ assert.equal(saved().data.rating,5);
 assert.match(saved().assessment,/Invalid scores/);
 await assess(scores(100),1);
 assert.equal(saved().data.rating,100);
-// The selected narrator report can move a scheduled check back below threshold.
+// A strong shift commits immediately and survives a selected narrator report,
+// even when the report moves the scheduled check back below the interval threshold.
 await assess(scores(50),120);
 assert.equal(saved().data.rating,50);
 chat.push({mes:passage(100)},{is_user:true,mes:'I wait.'});
 data.minutes=19;data.audience=scores(97);
 await run();
-assert.equal(saved().data.rating,100);
-assert.equal(ratingLabel(saved()),'Rating 100/100 📈 (+95)');
+assert.equal(saved().data.rating,97);
+assert.equal(ratingLabel(saved()),'Rating 97/100 📈 (+47)');
 await assess(scores(80),1);
 assert.equal(saved().data.rating,80);
 // Exercise the chat controls against separate metadata stores without a browser.

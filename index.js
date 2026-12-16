@@ -1699,9 +1699,9 @@ function rate(data,prior,base,clock,manual=false){
  }
  const audienceResult={from,delta:data.rating-from,changes,trigger,reason:data.media};
  // A selected swipe may shorten the plan below the scheduled check, so only a
- // clock-scheduled commit keeps a restore point. A measured shift reflects the
- // reviewed scene, not the plan clock, and survives that correction.
- const beforeCheck=scheduled&&!manual&&!data.majorResolution?{checkedAt:last,breakdown:prior?.breakdown??null,
+ // purely clock-scheduled commit keeps a restore point. A measured shift
+ // reflects the reviewed scene, not the plan clock, and survives that correction.
+ const beforeCheck=scheduled&&!shift&&!manual&&!data.majorResolution?{checkedAt:last,breakdown:prior?.breakdown??null,
   audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded}:null;
  return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
