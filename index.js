@@ -636,7 +636,10 @@ function sceneState(c){
   if(i===idx&&state?.invalidReport)status+=' · Invalid report';
   else if(i===idx&&rows[i+1]&&!state.fast&&['skip','montage'].includes(state.data.transition)&&state.reported==null)status+=' · Plan only';
   if(i!==idx)status+=state?' · Previous state':' · Opening values';
-  status='Turn '+turn+' · '+status;
+  const tag=live?.hash===fp[idx]?(live.label==='Reviewing…'?'(Director)':'(Decision)')
+   :current?(/^Reviewed/.test(current.mode)?'(Director)':'(Decision)')
+   :state?(state.fast?'(Decision)':'(Director)'):'';
+  status='Turn '+turn+' · '+status+(tag?' '+tag:'');
  }
  return {rows,fp,turn,s:state,instruction:current?.text,status};
 }
