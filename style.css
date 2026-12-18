@@ -151,6 +151,34 @@
 }
 #noc33-scene .noc-trend[data-dir=up] {background:var(--mint-bg);color:var(--mint)}
 #noc33-scene .noc-trend[data-dir=down] {background:#ff9d9426;color:var(--red)}
+#noc33-scene .noc-mood {
+  --mood:var(--mint);
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  margin-left:2px;
+  padding:2px 6px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  color:var(--mood);
+  font-size:.72em;
+  font-weight:700;
+  white-space:nowrap;
+  max-width:100%;
+}
+#noc33-scene .noc-mood[data-level="2"] {--mood:var(--amber)}
+#noc33-scene .noc-mood[data-level="3"] {--mood:var(--red)}
+#noc33-scene .noc-mood-scale {display:inline-flex;align-items:center;gap:2px}
+#noc33-scene .noc-mood-scale i {
+  display:block;
+  width:10px;
+  height:4px;
+  border-radius:999px;
+  background:#ffffff1c;
+}
+#noc33-scene .noc-mood[data-level="1"] .noc-mood-scale i:nth-child(1),
+#noc33-scene .noc-mood[data-level="2"] .noc-mood-scale i:nth-child(-n+2),
+#noc33-scene .noc-mood[data-level="3"] .noc-mood-scale i {background:var(--mood)}
 
 /* --- cast disclosure ---------------------------------------------------- */
 #noc33-scene .noc-cast summary {display:block;position:relative;padding:1px 18px 1px 2px}
@@ -406,6 +434,7 @@
   #noc33-scene .noc-metrics>div:nth-child(4) {grid-column:1/-1;grid-row:3}
   #noc33-scene .noc-clock {font-size:1.4em}
   #noc33-scene .noc-score {font-size:1.1em}
+  #noc33-scene .noc-mood {margin-left:0;white-space:normal;flex-wrap:wrap}
   #noc33-scene .noc-event summary,
   #noc33-scene .noc-cast summary {padding-left:0}
   #noc33-scene .noc-tools {gap:4px;padding:4px 8px}

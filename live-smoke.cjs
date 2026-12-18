@@ -17,7 +17,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  if(mode==='wait'&&body.questions.attention)await new Promise(r=>release=r);
  if(mode==='error')return {ok:false,status:429};
  return {ok:true,json:async()=>({usage:{input_tokens:88,output_tokens:7},answers:Object.fromEntries(
- Object.keys(body.questions).map(k=>[k,{type:'noul',noul:k==='attention'?1:.1}]))})};
+ Object.keys(body.questions).map(k=>[k,{type:'noul',noul:mode==='drop'?(k==='fatigue'||k==='authenticity'?1:.1):(k==='attention'?1:.1)}]))})};
 }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,`
  Object.assign(globalThis,{watchReplies,sceneState,measure,ratingStatistics,scoreAudience,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
@@ -64,6 +64,15 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  release();await tick();dashboard();
  assert.equal(select('.noc-spinner').hidden,true);
  assert.equal(scene().s.data.rating,66);
+ const savedMood=chat[1].extra.nocDirector32.mood;
+ for(const [level,label] of [[1,'Neutral'],[2,'Tense'],[3,'Chaos']]){
+  chat[1].extra.nocDirector32.mood=level;dashboard();
+  assert.equal(select('.noc-mood').dataset.level,String(level));
+  assert.equal(select('.noc-mood-label').textContent,'Director · '+label);
+  assert.match(select('.noc-scene-info').textContent,new RegExp('Director mood · '+level+'/3 '+label));
+  assert.match(env.decisionEntries(scene())[0].body,new RegExp('Director mood · '+level+'/3 '+label));
+ }
+ chat[1].extra.nocDirector32.mood=savedMood;dashboard();
  assert.match(panel.innerHTML,/★ Attention.*100%.*\+1\.13.*Audience expectations.*Natural loss.*Rating change \+0\.90/);
  ctx.chatMetadata.nocAudience={attention:0};dashboard();
  assert.match(panel.innerHTML,/★ Attention/);
@@ -218,5 +227,17 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  assert(!env.busy());assert(!chat.at(-1).extra.nocAudience);id='one';
  const savedCount=audienceCount();
  env.setActive(false);await env.assessReply(ctx,true);assert.equal(audienceCount(),savedCount);
- console.log('PASS. Saved clocks, swipe timing, live requests, stale results, dashboard, dynamics and production (mocked).');
+ chat.splice(0,chat.length,{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'});
+ ctx.chatMetadata={nocAudience:{smoothing:0}};id='one';env.setActive(true);events.CHAT_CHANGED();
+ mode='drop';await run();assert.equal(chat[1].extra.nocDirector32.mood,1);
+ const beforeMoodRequests=audienceCount(),moodReply={mes:'Quiet.',swipe_id:0};
+ chat.push(moodReply);end();await tick();
+ assert.equal(audienceCount(),beforeMoodRequests+1);
+ assert(scene().s.data.rating<65);assert(scene().s.declineFrom!=null);
+ assert.equal(scene().s.mood,1,'live ratings do not rewrite the committed mood');
+ mode='ok';chat.push({is_user:true,mes:'Next scene.'});await run();
+ assert.equal(scene().s.mood,2);assert.equal(audienceCount(),beforeMoodRequests+1);
+ assert.match(chat.at(-1).extra.noc33Instruction.text,/## Director mood\nTense/);
+ delete ctx.chatMetadata.nocAudience;
+ console.log('PASS. Saved clocks, swipe timing, live requests, stale results, dashboard, mood, dynamics and production (mocked).');
 })().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>clearTimeout(watchdog));

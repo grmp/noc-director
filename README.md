@@ -13,6 +13,8 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.20.0** — Existing chats keep their ratings and production state. A saved turn without the new Director mood field displays **Neutral** until the next full review calculates it. Short or cached turns and clock-only corrections retain the saved level. Replace `index.js`, `style.css` and `manifest.json` together and reload the page. No card, preset or save conversion is needed, and the mood display makes no additional model request.
+
 **Upgrading to 3.19.0** — Existing chats keep their saved ratings and custom multipliers. The next live rating uses four new [Dynamics controls](#live-ratings) with their defaults. Reload the page after updating. No extra model requests or save conversion are required.
 
 **Upgrading to 3.18.0** — Existing Active chats automatically use [live ratings](#live-ratings) with a working Decision connection. This adds one paid background request per completed scene reply. Select **Off** to avoid Decision calls. No bridge or preset change is needed. Opening a chat can save reconstructed timestamps locally without a model call.
@@ -71,9 +73,9 @@ Outside live mode, **Recalculate rating next turn** in the Rating tile queues on
 
 An announced event without a start shows **No time yet**. A time without a public title shows **Next major event**. Older plans keep their countdown until a new full review can supply a title. No extra model call is made. The Director is asked to use public information only, but can misjudge what was announced or revise a time.
 
-The dashboard above the chat groups the game day and clock, location and nearby characters, rating and trend, and upcoming event and countdown into four tiles. Turn status appears below. It ends with `(Director)` when the displayed turn's plan came from a full Director review, and with `(Decision)` when the turn was decided locally (short turn, cached plan, fallback or pause), for example **Turn 337 · Narrated · +2 min (Director)**. On narrow screens the location and event each get a full row. Nearby names and the event title each show up to two lines before expansion. Before the first review it shows the starting time and initial rating. Update `index.js` and `style.css` together and reload the page.
+The dashboard above the chat groups the game day and clock, location and nearby characters, rating and trend, and upcoming event and countdown into four tiles. Beside the rating, a three-segment **Director mood** indicator shows **Neutral**, **Tense** or **Chaos** with a text label and level from 1 to 3. Turn status appears below. It ends with `(Director)` when the displayed turn's plan came from a full Director review, and with `(Decision)` when the turn was decided locally (short turn, cached plan, fallback or pause), for example **Turn 337 · Narrated · +2 min (Director)**. On narrow screens the location and event each get a full row. Nearby names and the event title each show up to two lines before expansion. Before the first review it shows the starting time and initial rating. Update `index.js`, `style.css` and `manifest.json` together and reload the page.
 
-Tap the location for the full list of nearby characters. On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, the live rating mode or minutes until the scheduled rating check and the cutaway timer. Outside live mode, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event, manual check or strong shift can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
+Tap the location for the full list of nearby characters. On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, the live rating mode or minutes until the scheduled rating check, the Director mood and the cutaway timer. Outside live mode, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event, manual check or strong shift can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
 Except for per-chat Decision activation, **Dynamics** and **Current chat**, settings apply to all supported chats for your SillyTavern account. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings. If the selected model, Director profile or primary character or chat book changes while lore is loading, Director cancels the pending review before sending. Retry the turn or preview with the intended settings.
 
@@ -85,13 +87,13 @@ Except for per-chat Decision activation, **Dynamics** and **Current chat**, sett
 
 ## Checking a turn
 
-Open **Decision Log · spoilers** in the scene bar (under **Details** on narrow screens). Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
+Open **Decision Log · spoilers** in the scene bar (under **Details** on narrow screens). Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director mood, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
 
 The log works without the Decision model or Turn Inspector and uses existing chat history. Changing a swipe updates reported results. Edited history can invalidate older entries. It shows the current plan per turn, not every attempt. Observer percentages appear alongside the plan only while a matching inspector trace is available.
 
 For standalone diagnostics, enable **Turn Inspector** under **Display & diagnostics** before sending a message. Expand **Turn Inspector** in the chat bar and select a recorded turn. It keeps up to ten runs in memory and clears them when you change chats, disable the inspector or reload. The input and output can contain private text and spoilers.
 
-- **Director request** and **Validation** show whether a review ran and which transition the Director selected. A short turn or cached plan can skip the request.
+- **Director request** and **Validation** show whether a review ran and which transition the Director selected. A short turn or cached plan can skip the request. **Director mood** records the committed level and its generic display summary.
 - **Pre-send prompt · Exact match** confirms that the recorded instruction was present in the prompt SillyTavern exposed before sending. The narrator may still interpret it differently.
 - **Narrator reply** shows the received report duration when available. Check **Errors** and **Director output** if validation failed.
 
@@ -142,6 +144,22 @@ For example, if the turn begins at 20:00, the plan allows 30 minutes and the sel
 Only player messages that reach the generation interceptor can be reviewed. Slash commands consumed by SillyTavern may bypass it. Comments are part of the stored reply and may appear in exports or edit mode. Filters that remove comments before saving prevent reconciliation. Existing replies without reports retain their original timing.
 
 ## Audience and scene pacing
+
+### Director mood (3.20.0)
+
+Director mood is a chat-local production state, not another model vote. The dashboard and the narrator instruction use the same saved plan. The indicator names no planned event or outcome; production details remain in **Decision Log · spoilers**.
+
+| Level | Current Director state | Narrator behavior |
+| --- | --- | --- |
+| **1 · Neutral** | No decline or response is pending and no surprise is authorized. | Let the scene run without added production pressure or unexpected events. |
+| **2 · Tense** | A measured decline is waiting for a natural break, or an earlier response is still playing out. | Signal tension indirectly through established public show elements, atmosphere and existing consequences. Do not expose metrics or invent another twist. |
+| **3 · Chaos** | This full review authorized an intervention or override arrival at a genuine natural break in an unprotected scene. | Stage only that explicit surprise. Leave acceptance, reactions, independent characters and outcomes open. |
+
+A full review calculates the level after the existing production gates. Short turns, cached plans, regeneration, swipes and continuations inherit it; continuations do not repeat a surprise. Clock-only corrections preserve it. If a timing report reverses a scheduled rating check, the previous mood is restored with that check.
+
+In live mode, a completed audience measurement can change the rating and pending decline first. The saved mood changes at the next full review, never retroactively in the instruction for an earlier turn. Scene protection, OOC pauses, clock-only corrections and review fallbacks bypass mood escalation. Scheduled commitments, ordinary arrivals, cutaways and countdowns do not independently cause Chaos.
+
+Saved turns from older versions have no mood field and display Neutral until a full review calculates one. No migration is performed. For example, a measured drop without a natural break shows **Tense**. If a later review authorizes one surprise invitation at a genuine break, the display changes to **Chaos** and the narrator receives only that cue. A recovery calculated at a later full review can return the display to **Neutral**.
 
 ### Rating statistics
 
@@ -229,7 +247,7 @@ The extension does not append the private reference object to the narrator promp
 
 Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. Director stores no API keys. VectFox and the NPC importer operate separately.
 
-Director saves the review before narration finishes. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
+Director saves the review before narration finishes. New plans can include the chat-local `mood` level from 1 to 3, so chat exports contain that diagnostic state as well. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
 
 ## VectFox and preset history filtering
 

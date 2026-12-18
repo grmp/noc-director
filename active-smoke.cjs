@@ -78,6 +78,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  delete settings.interval;
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
+ assert.equal(state().mood,1,'short turns inherit the saved mood');
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
  const old=usage(),q=questions;await run('regenerate');assert.equal(usage(),old);assert.equal(questions,q);
  await next();assert(state().fast);
@@ -188,6 +189,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(state().clock-state().checkedAt,106);assert.equal(state().clock-state().review,17);
  assert.equal(state().clock-state().cutSince,52);assert.equal(state().data.nextEvent.at-state().data.nextEvent.since,20);
  assert.equal(state().declineFrom,73);assert(!state().event&&!state().admit);
+ assert.equal(state().mood,previous.mood,'clock-only corrections preserve mood');
  assert.deepEqual(state().cancelled,[2]);assert.deepEqual(state().used,[1]);
  assert(env.ratingRequests.delete(env.ratingKey(ctx)));assert.deepEqual(chat[1].extra.nocDirector32,previous);
  assert.match(log(),/Day 2 .*05:13 → Day 3 .*10:00/);assert.match(log(),/relative .*05:28 → .*10:15/);

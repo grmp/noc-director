@@ -564,7 +564,7 @@ function renderInspector(bar){
   const result=[
    ['Interceptor',t.called?'Called':'Not observed'],['Director request',t.started?'Called':'Not observed'],
    ['Director response',t.elapsed!=null?t.elapsed+' ms':'Not observed'],['Validation',t.validation],
-   ['Audience',t.audience],['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
+   ['Audience',t.audience],['Director mood',t.mood],['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
    ['Pre-send prompt',t.prompt],['Narrator reply',t.reply]
   ];
   if(t.decision)result.push([t.route?'Active filter':'Decision observer',t.decision]);
@@ -789,6 +789,7 @@ function decisionEntries({rows,fp,turn}){
     actual.invalidReport?'invalid report, plan retained':'no timing report'));
    lines.push('Rating · '+(actual.data.rating??'—')+' · '+(actual.assessment||'no assessment recorded')+
     (actual.assessment==='Between checks'&&plan.assessment==='120 min'?' · scheduled check reversed after timing correction':''));
+   lines.push('Director mood · '+moodLevel(actual)+'/3 '+moodName(actual)+' · '+moodSummary(actual));
    const info=audienceInfo(selectedRating(rows,i));
    if(info)lines.push(info);
    if(['Manual','Major event','120 min','Strong shift'].includes(actual.assessment)&&actual.audienceResult){
@@ -1261,7 +1262,8 @@ function refreshScene(){
     <div><details class="noc-cast" name="noc-scene-panel">
      <summary><strong class="noc-location"></strong><span class="noc-people"></span></summary>
     </details></div>
-    <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span></div>
+    <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span>
+     <span class="noc-mood" data-level="1" role="img" aria-label="Director mood: Neutral, level 1 of 3"><span class="noc-mood-label">Director · Neutral</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i></span></span></div>
      <div class="noc-rate-actions"><button type="button" class="noc-gear" aria-expanded="false">⚙ Dynamics</button>
      <button type="button" class="noc-stats" aria-expanded="false" aria-controls="noc-statistics">📊 Statistics</button>
      <button type="button" class="noc-recalc"></button></div><div class="noc-rate-error" role="status"></div></div>
@@ -1334,11 +1336,17 @@ function refreshScene(){
  set('score',(state?.data.rating??65)+'/100');
  const trend=set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady');
  trend.dataset.dir=delta==null?'none':delta>0?'up':delta<0?'down':'flat';
+ const mood=bar.querySelector('.noc-mood'),level=moodLevel(state);
+ mood.dataset.level=String(level);
+ mood.title=moodSummary(state);
+ mood.setAttribute?.('aria-label','Director mood: '+moodName(state)+', level '+level+' of 3');
+ set('mood-label','Director · '+moodName(state));
  set('status',status);
  const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
  set('scene-info',[
   'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,
   online?'Live rating · after narration':'Scheduled rating check · '+(check?check+' min remaining':'Due'),
+  'Director mood · '+moodLevel(state)+'/3 '+moodName(state)+' · '+moodSummary(state),
   'Cutaway timer · '+(state?.cutSince==null?'Not started':(clock-state.cutSince)+' min')
  ].join('\n'));
  bar.querySelector('#noc-audience div').textContent=[online&&!state?.audienceResult?'Waiting for completed narration':ratingDetails(state),audienceInfo(entry)].filter(Boolean).join('\n');
@@ -1521,7 +1529,8 @@ function mount(){
   const view=sceneState(c);
   if(!view.s&&view.source.recovered)return JSON.stringify({now:time(view.source.clock),status:'Saved clock only'},null,2);
   if(view.source.missing)throw problem(missingTime);
-  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data},null,2);
+  const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data,
+   directorMood:{level:moodLevel(s),label:moodName(s),summary:moodSummary(s)}},null,2);
  });
  button('Clear display',()=> '');
  root.append(out);
@@ -2112,7 +2121,7 @@ function rate(data,prior,base,clock,manual=false){
  // purely clock-scheduled commit keeps a restore point. A measured shift
  // reflects the reviewed scene, not the plan clock, and survives that correction.
  const beforeCheck=scheduled&&!shift&&!manual&&!data.majorResolution?{checkedAt:last,breakdown:prior?.breakdown??null,
-  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded}:null;
+  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded,mood:moodLevel(prior)}:null;
  return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
 // A decline can wait for a scene boundary. Spend it once, even across short turns.
@@ -2125,6 +2134,27 @@ function audienceResponse(prior,data,valid){
  const ready=valid&&pending&&!spent&&data.naturalBreak;
  const event=ready&&data.entry!=='override'&&data.entry!=='admit'&&data.intervention!=='-'?data.intervention:null;
  return {ready,event,declineFrom:pending&&!spent&&!event?baseline:null,responded:spent||!!event};
+}
+const moodNames=['','Neutral','Tense','Chaos'];
+const moodSummaries=['','Letting the scene run','Signalling tension without a new twist','Explicit production cues only'];
+const moodLevel=state=>Number.isInteger(state?.mood)&&state.mood>=1&&state.mood<=3?state.mood:1;
+const moodName=state=>moodNames[moodLevel(state)];
+const moodSummary=state=>moodSummaries[moodLevel(state)];
+function directorMood(state){
+ const a=state?.data||{},surprise=!state?.fast&&!state?.continuing&&
+  (state?.event||(state?.admit&&a.entry==='override'));
+ if(surprise&&a.naturalBreak&&!a.protect)return 3;
+ return state?.declineFrom!=null||state?.responded?2:1;
+}
+function moodBrief(s){
+ const level=moodLevel(s);
+ if(s.data.protect)return '';
+ if(level===1)return '## Director mood\nNeutral · Let the current scene run without adding production pressure or unexpected events. Established commitments and explicit player directions still apply.';
+ if(level===2)return '## Director mood\nTense · Signal mounting production tension indirectly through established public show elements, atmosphere, pacing and consequences of existing threads. Do not mention the Director, this scale, ratings or private plans. Do not invent an additional twist or interrupt the current scene. Follow any explicit authorized cue.';
+ const cue=!s.fast&&!s.continuing&&(s.event||(s.admit&&s.data.entry==='override'))&&s.data.naturalBreak;
+ return '## Director mood\nChaos · '+(cue?
+  'At the natural break, stage only the explicit authorized surprise in the scene cues as a plausible public production development. Leave acceptance, reactions and outcomes open. Never choose for the player. If the scene becomes protected or no natural break remains, do not interrupt it.':
+  'Continue the consequences of the established surprise without adding another unrelated production twist. Keep player choices and independent character decisions open.');
 }
 // The narrator owns the scene. The Director's tentative beat stays in review data.
 const sceneVoice=`## Narration
@@ -2160,7 +2190,7 @@ function correctionState(prior,previous,data,correction,seed,showKey,hash){
  return {showKey,start,clock:start,correction,seed,hash,data:scene,fast:false,opening:false,
   skips:prior?.skips??0,review:(prior?.review??from)+shift,checkedAt:(prior?.checkedAt??from)+shift,
   assessment:'Clock correction',peak:prior?.peak,impulses:prior?.impulses,breakdown:prior?.breakdown??null,audienceResult:prior?.audienceResult,
-  declineFrom:prior?.declineFrom,responded:prior?.responded,used:prior?.used||[],cancelled:prior?.cancelled||[]};
+  declineFrom:prior?.declineFrom,responded:prior?.responded,mood:moodLevel(prior),used:prior?.used||[],cancelled:prior?.cancelled||[]};
 }
 function brief(s){
  const a=s.data,t=time(s.clock);
@@ -2200,7 +2230,8 @@ Anchor waking, light, activities and any cutaway timestamps to the planned local
 Keep that total unless the prose actually covers a different interval.
 Respect announced start times and allow preparation. A countdown alone never starts an event.
 Keep NPC blocks unchanged.`:'';
- return sceneContext(facts)+feedback+'\n\n'+sceneVoice;
+ const mood=moodBrief(s);
+ return sceneContext(facts)+feedback+(mood?'\n\n'+mood:'')+'\n\n'+sceneVoice;
 }
 function inject(chat,s,user,hash,mode='Cached',trace){
  const ctx=SillyTavern.getContext(),format=show(ctx);
@@ -2225,6 +2256,7 @@ ${JSON.stringify(format.publicFormat)}`:'';
  if(trace){
   trace.injection=msg;
   trace.mode=mode;
+  if(typeof s!=='string')trace.mood=moodLevel(s)+'/3 '+moodName(s)+' · '+moodSummary(s);
   if(s?.assessment){
    const c=s.breakdown?.channels;
    trace.audience=ratingLabel(s)+' · '+s.assessment+(c?' · Live '+c.live+' · Show '+c.show+' · Social '+c.social:'');
@@ -2432,7 +2464,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    u.extra.nocRoutes={hash:fp[idx],runs:[...routesFor(u,fp[idx]),route]};
   }
   if(light){
-   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,hash:fp[idx]};
+   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,mood:moodLevel(prior),hash:fp[idx]};
    delete state.reported;delete state.correction;
   }else{
    async function getPlan(input,recheck=false){
@@ -2506,6 +2538,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     if(!admit&&['admit','override'].includes(data.entry))data.entry='none';
     if(admit)used.push(day);
     state={showKey:format.key,...audience,event:response.event,declineFrom:response.declineFrom,responded:response.responded,correction,start:turnStart,clock,review:clock,fast:false,opening:!prior&&!jump,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
+    state.mood=directorMood(state);
    }
   }
   if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}

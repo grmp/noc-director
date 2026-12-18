@@ -42,7 +42,10 @@ async function run(type='normal',fail=false){
 (async()=>{
 current.characters[0].data.character_book={entries:[{content:'PRIVATE LORE'}]};
 current.characters[0].data.description='Villa </world_reference> & {{user}}<continuity>PRIVATE';
+data.mood=3;
 let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
+assert.equal(chat[1].extra.nocDirector32.mood,1,'model-supplied mood is ignored');
+assert.match(a,/## Director mood\nNeutral/);
 const sharedPolicy=system,defaultFormat=input.showFormat;
 const recurringActivities=/Before restarting a familiar activity, check what the character already did today/;
 assert.match(system,recurringActivities);
@@ -190,15 +193,31 @@ assert(!(await checkScene(65,true)).includes(offer));
 assert(!(await checkScene(65,true)).includes(offer));
 const held=await checkScene(55,false,'override');
 assert(!held.includes(offer)&&!held.includes('Stage one')&&!held.includes('optionalCut'));
-assert(!(await checkScene(60,true)).includes(offer));
-assert(!(await checkScene(56,false)).includes(offer));
+assert.equal(chat.at(-1).extra.nocDirector32.mood,2);assert.match(held,/## Director mood\nTense/);
+const recovered=await checkScene(60,true);
+assert(!recovered.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,1);
+const waiting=await checkScene(56,false);
+assert(!waiting.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,2);
 const event=await checkScene(56,true);
 assert(event.includes(offer)&&!event.includes('optionalCut'));
+assert.equal(chat.at(-1).extra.nocDirector32.mood,3);assert.match(event,/## Director mood\nChaos/);
+assert.match(event,/stage only the explicit authorized surprise/);
 assert.equal(input.declineFrom,60);
 assert.equal(await run('regenerate'),event);
-assert(!(await checkScene(54,true)).includes(offer));
-assert(!(await checkScene(61,true)).includes(offer));
-assert((await checkScene(57,true)).includes(offer));
+chat.push({mes:'After the surprise.'},{is_user:true,mes:'"Yes"'});
+const inheritedMood=await run();
+assert.equal(chat.at(-1).extra.nocDirector32.fast,true);
+assert.equal(chat.at(-1).extra.nocDirector32.mood,3);
+assert.match(inheritedMood,/## Director mood\nChaos/);
+assert.match(inheritedMood,/Continue the consequences/);assert(!inheritedMood.includes(offer));
+chat.splice(-2,2);
+const aftermath=await checkScene(54,true);
+assert(!aftermath.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,2);
+assert.match(aftermath,/## Director mood\nTense/);
+const renewedRecovery=await checkScene(61,true);
+assert(!renewedRecovery.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,1);
+const renewedEvent=await checkScene(57,true);
+assert(renewedEvent.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,3);
 // The previous rating is held between checks, regardless of an invented total.
 const saved=()=>chat.at(-1).extra.nocDirector32;
 async function assess(audience,minutes,majorResolution=false,protect=false){
@@ -209,6 +228,33 @@ async function assess(audience,minutes,majorResolution=false,protect=false){
  return msg;
 }
 const {ratingLabel,ratingDetails}=vm.runInNewContext(code.slice(code.indexOf('function time('),code.indexOf('function opening('))+code.slice(code.indexOf('function ratingLabel('),code.indexOf('function rate('))+';({ratingLabel,ratingDetails})');
+const {directorMood,moodLevel,moodName,moodSummary,moodBrief}=vm.runInNewContext(
+ code.slice(code.indexOf('const moodNames='),code.indexOf('// The narrator owns'))+
+ ';({directorMood,moodLevel,moodName,moodSummary,moodBrief})');
+const moodBase={fast:false,data:{protect:false,naturalBreak:false,entry:'none'}};
+const moodSurprise={...moodBase,event:'Surprise',data:{...moodBase.data,naturalBreak:true}};
+assert.equal(directorMood(moodBase),1);
+assert.equal(directorMood({...moodBase,declineFrom:65}),2);
+assert.equal(directorMood({...moodBase,responded:true}),2);
+assert.equal(directorMood(moodSurprise),3);
+assert.equal(directorMood({...moodSurprise,fast:true}),1);
+assert.equal(directorMood({...moodSurprise,data:{...moodSurprise.data,protect:true}}),1);
+assert.equal(directorMood({...moodSurprise,data:{...moodSurprise.data,naturalBreak:false}}),1);
+assert.equal(directorMood({...moodSurprise,declineFrom:65,data:{...moodSurprise.data,naturalBreak:false}}),2);
+const moodOverride={...moodBase,admit:true,data:{...moodBase.data,entry:'override',naturalBreak:true}};
+assert.equal(directorMood(moodOverride),3);
+assert.equal(directorMood({...moodOverride,data:{...moodOverride.data,entry:'admit'}}),1);
+assert.equal(moodLevel(null),1);assert.equal(moodLevel({mood:0}),1);assert.equal(moodLevel({mood:4}),1);
+assert.equal(moodLevel({mood:2}),2);assert.equal(moodName({mood:3}),'Chaos');
+assert.equal(moodSummary({mood:2}),'Signalling tension without a new twist');
+assert.equal(moodSummary({mood:3}),'Explicit production cues only');
+assert.match(moodBrief({mood:1,data:{protect:false}}),/^## Director mood\nNeutral/);
+const tenseBrief=moodBrief({mood:2,data:{protect:false}});
+assert.match(tenseBrief,/Tense/);assert(!tenseBrief.includes('declineFrom'));
+assert.match(moodBrief({...moodSurprise,mood:3}),/stage only the explicit authorized surprise/);
+const continuedMood=moodBrief({...moodSurprise,mood:3,fast:true});
+assert.match(continuedMood,/Continue the consequences/);assert(!continuedMood.includes('stage only'));
+assert.equal(moodBrief({...moodSurprise,mood:3,data:{...moodSurprise.data,protect:true}}),'');
 assert.equal(ratingLabel(null),'Rating 65/100 ➡️');
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 const oldCheck=saved().checkedAt;
@@ -246,6 +292,7 @@ for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
  const msg=await assess(a,1,true,true);
  assert.equal(saved().data.rating,weight);
  assert(!msg.includes(offer)&&!msg.includes('optionalCut')&&msg.includes('uninterrupted'));
+ assert(!msg.includes('## Director mood'),'scene protection overrides mood escalation');
  if(i===0)assert.deepEqual(saved().breakdown.channels,{live:30,show:16,social:29});
 }
 const bad=scores(50);bad.live[0]=101;
@@ -391,11 +438,15 @@ assert.equal(input.showFormat,defaultFormat);
 // Reopen a coded save without changing its stored fields.
 const coded=saved();
 delete coded.data.cast;
+delete coded.mood;
 coded.data.V='PRIVATE terrace';coded.data.J='PRIVATE kitchen';coded.data.T='-';
 coded.showKey=0;
 const original=JSON.stringify(coded);
 const cachedCount=calls;
-assert.match(await run('regenerate'),/V\/T J\/N K\/E M\/R S\/L/);
+const legacyCached=await run('regenerate');
+assert.match(legacyCached,/V\/T J\/N K\/E M\/R S\/L/);
+assert.match(legacyCached,/## Director mood\nNeutral/);
+assert(!('mood' in coded));
 assert.equal(calls,cachedCount);
 await preview(current,{history:10,npcs:30,tokens:2100});
 assert.deepEqual(input.prior.cast,[{name:'Vale',status:coded.data.V},{name:'Jada',status:coded.data.J}]);
@@ -671,5 +722,21 @@ assert.doesNotMatch(await run(),/- cutaway =/);
 chat.push({mes:'Quiet.'},{is_user:true,mes:'I leave.'});
 data.naturalBreak=true;
 assert.match(await run(),/- cutaway =/);
+// Reversing a scheduled rating check also restores the preceding mood.
+current.chatMetadata={nocShow:{enabled:true,format:'custom',description:'Mood recovery test',dates:[]}};
+current.extensionSettings={};
+chat.splice(0,chat.length,{mes:'12:00 | Day #1'},{is_user:true,mes:'I wait.'});
+Object.assign(data,{minutes:120,transition:'scene',majorResolution:false,audience:scores(63),
+ protect:false,naturalBreak:false,entry:'none',intervention:'-',cut:'-',visible:'-',nextEvent:null});
+delete data.clockCorrection;
+await run();
+const reversalPlan=saved();
+assert.equal(reversalPlan.assessment,'120 min');assert.equal(reversalPlan.mood,2);
+assert.equal(reversalPlan.beforeCheck.mood,1);
+chat.push({mes:'Brief. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'});
+const reversedMood=await run('continue');
+assert.match(reversedMood,/## Director mood\nNeutral/);
+assert.doesNotMatch(reversedMood,/## Director mood\nTense/);
+assert.equal(reversalPlan.mood,2,'Continue leaves the saved plan unchanged');
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});
