@@ -21,8 +21,9 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
 }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,`
  Object.assign(globalThis,{watchReplies,sceneState,measure,ratingStatistics,scoreAudience,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
- liveUsage,liveInput,backfill,stamp,audienceResponse,renderDynamics,liveMode,resolveTime,eligibleRating,
- setActive:active=>observer={chat:'one',character:0,active,connection:{endpoint:'mock',model:'test'}},
+ liveUsage,liveInput,backfill,stamp,audienceResponse,renderDynamics,liveMode,resolveTime,eligibleRating,config,
+ setActive:(active,audienceModel='test')=>observer={chat:'one',character:0,active,connection:{endpoint:'mock',model:'standard'},
+  audienceConnection:audienceModel===null?null:{endpoint:'mock',model:audienceModel}},
  busy:()=>!!job});})();`),env);
 const tick=()=>new Promise(r=>setImmediate(r));
 const scene=()=>env.sceneState(ctx);
@@ -44,13 +45,13 @@ function dashboard(){
 }
 const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
 (async()=>{
- env.setActive(true);env.watchReplies(ctx);
+ env.setActive(true,'audience-test');env.watchReplies(ctx);
  await run();
  assert.equal(payload.audienceMode,'live');
  assert.equal(chat[1].extra.nocTime.day,3);
  const r={mes:'Hello <!-- PRIVATE --> <!-- NOC32_REPORT {"elapsedMinutes":5} -->',swipe_id:0,swipe_info:[{},{}]};
  chat.push(r);mode='wait';end();events.GENERATION_ENDED();
- assert.equal(requests.length,1);assert(env.busy());dashboard();assert.equal(select('.noc-spinner').hidden,false);
+ assert.equal(requests.length,1);assert.equal(requests[0].model,'audience-test');assert(env.busy());dashboard();assert.equal(select('.noc-spinner').hidden,false);
  assert.equal(select('.noc-score').textContent,'65/100');
  const panel=select('.noc-statistics'),toggle=select('.noc-stats');
  panel.hidden=true;
@@ -226,6 +227,9 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  assert(env.busy());id='two';events.CHAT_CHANGED();release();await tick();
  assert(!env.busy());assert(!chat.at(-1).extra.nocAudience);id='one';
  const savedCount=audienceCount();
+ env.setActive(true,null);
+ assert(env.config(ctx).decisionActive);assert(!env.config(ctx).liveAudience);assert(!env.liveMode(ctx));
+ await env.assessReply(ctx,true);assert.equal(audienceCount(),savedCount);
  env.setActive(false);await env.assessReply(ctx,true);assert.equal(audienceCount(),savedCount);
  chat.splice(0,chat.length,{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'});
  ctx.chatMetadata={nocAudience:{smoothing:0}};id='one';env.setActive(true);events.CHAT_CHANGED();

@@ -9,11 +9,13 @@ let sent=[],finish;
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,SillyTavern:{getContext:()=>ctx},console,fetch:(url,opt)=>{
  sent.push({url,opt});return new Promise(resolve=>finish=resolve);
 }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{decisionEntries,sceneState,decisionManager,decisionConnection,decisionRequest,traces,resetTraces});})();'),env);
-const endpoint={value:'http://127.0.0.1:8787/v1/systemone'},model={value:'jev-latest'},key={value:'dummy-secret'},enabled={},test={},save={},clear={},status={};
-const box={querySelectorAll:s=>s==='input'?[endpoint,model,key,enabled]:[test,save,clear],querySelector:s=>s==='select'?enabled:status};
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{decisionEntries,sceneState,decisionManager,decisionConnection,decisionRequest,traces,resetTraces,config,decisionSession:()=>observer});})();'),env);
+const endpoint={value:'http://127.0.0.1:8787/v1/systemone'},model={value:'jev-latest'},key={value:'dummy-secret'},
+ audienceStandard={checked:true},audienceModel={value:'jev-latest'},enabled={},test={},save={},clear={},status={};
+const box={querySelectorAll:s=>s==='input'?[endpoint,model,key,audienceStandard,audienceModel]:[test,save,clear],querySelector:s=>s==='select'?enabled:status};
 env.document={createElement:()=>box,getElementById:()=>null};
 env.decisionManager({append(){}},()=>ctx);
+assert.equal(audienceStandard.checked,true);assert.equal(audienceModel.disabled,true);
 delete env.document;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function turn(type='normal'){
@@ -36,6 +38,8 @@ async function check(){
  assert.equal(sent.length,1);
  chat.splice(0,chat.length,...original);
  enabled.value='observe';enabled.onchange();
+ assert.equal(env.decisionSession().connection.model,'jev-latest');
+ assert.equal(env.decisionSession().audienceConnection.model,'jev-latest','default uses the standard model for live ratings');
  const observed=await turn();
  assert.equal(sent.length,2);
  assert.equal(env.traces[0].decision,'Pending');
@@ -98,10 +102,13 @@ async function check(){
  // Explicit account persistence across a new manager and chat, never an automatic send.
  endpoint.value='https://api.nano-gpt.com/api/v1/decisions';model.value='typesafe/jev-latest';
  key.value='mock-account-key';key.oninput();
+ audienceStandard.checked=false;audienceModel.value='typesafe/audience-latest';audienceStandard.onchange();
  assert.equal(ctx.extensionSettings.nocDecision,undefined);
  save.onclick();
  assert.equal(key.value,'');
  assert.equal(ctx.extensionSettings.nocDecision.key,'mock-account-key');
+ assert.equal(ctx.extensionSettings.nocDecision.audienceModel,'typesafe/audience-latest');
+ assert.equal(ctx.extensionSettings.nocDecision.audienceUseStandard,false);
  assert(!JSON.stringify([chat,env.traces,ctx.extensionSettings.nocDirector33]).includes('mock-account-key'));
  ctx.extensionSettings=JSON.parse(JSON.stringify(ctx.extensionSettings));
  const firstChat=structuredClone(ctx.chatMetadata);
@@ -115,9 +122,20 @@ async function check(){
  assert.equal(enabled.value,'off');
  ctx.chatMetadata=firstChat;ctx.getCurrentChatId=()=> 'chat';restore();
  assert.equal(enabled.value,'observe');
+ assert.equal(audienceStandard.checked,false);assert.equal(audienceModel.value,'typesafe/audience-latest');assert.equal(audienceModel.disabled,false);
+ assert.equal(env.decisionSession().connection.model,'typesafe/jev-latest');
+ assert.equal(env.decisionSession().audienceConnection.model,'typesafe/audience-latest');
  enabled.value='active';await enabled.onchange();
  ctx.chatMetadata=JSON.parse(JSON.stringify(ctx.chatMetadata));restore();
- assert.equal(enabled.value,'active');
+ assert.equal(enabled.value,'active');assert(env.config(ctx).decisionActive&&env.config(ctx).liveAudience);
+ audienceModel.value='';audienceModel.oninput();save.onclick();
+ assert(env.config(ctx).decisionActive);assert(!env.config(ctx).liveAudience);
+ assert.match(status.textContent,/Live ratings paused/);
+ audienceModel.value='typesafe/audience-latest';audienceStandard.checked=true;audienceStandard.onchange();save.onclick();
+ assert(env.config(ctx).decisionActive&&env.config(ctx).liveAudience);
+ assert.equal(env.decisionSession().connection.model,'typesafe/jev-latest');
+ assert.equal(env.decisionSession().audienceConnection.model,'typesafe/jev-latest');
+ assert.equal(audienceModel.value,'typesafe/audience-latest');assert.equal(audienceModel.disabled,true);
  enabled.value='off';await enabled.onchange();restore();
  assert.deepEqual(ctx.chatMetadata,{nocDecisionMode:'off'});
  delete env.document;
@@ -131,6 +149,15 @@ async function check(){
  endpoint.value='https://example.org';endpoint.oninput();
  await test.onclick();assert.equal(sent.length,4);
  clear.onclick();assert(!JSON.stringify(ctx.extensionSettings).includes('mock-account-key'));
+ assert.equal(ctx.extensionSettings.nocDecision.audienceModel,'typesafe/audience-latest');
+ assert.equal(ctx.extensionSettings.nocDecision.audienceUseStandard,true);
+ ctx.extensionSettings.nocDecision={endpoint:'https://example.org',model:'legacy-jev',key:'legacy-secret'};
+ ctx.chatMetadata={nocDecisionMode:'active'};env.document={createElement:()=>box};
+ const legacyRestore=env.decisionManager({append(){}},()=>ctx);legacyRestore();
+ assert.equal(audienceStandard.checked,true);assert.equal(audienceModel.value,'legacy-jev');assert.equal(audienceModel.disabled,true);
+ assert.equal(env.decisionSession().connection.model,'legacy-jev');
+ assert.equal(env.decisionSession().audienceConnection.model,'legacy-jev','legacy connections default to the standard model');
+ delete env.document;
  const origin='http://localhost:8000';
  let calls=0;
  const server=bridge(origin,async(url,opt)=>{

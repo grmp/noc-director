@@ -121,8 +121,10 @@ const decisionQuestions={
 let observer=null;
 function config(c){
  const o=accountConfig(c);
- o.liveAudience=!!(observer?.active&&observer.chat===c.getCurrentChatId()&&observer.character===c.characterId);
- if(observer&&observer.character===c.characterId&&observer.chat===c.getCurrentChatId()){
+ const bound=observer&&observer.chat===c.getCurrentChatId()&&observer.character===c.characterId;
+ o.decisionActive=!!(bound&&observer.active);
+ o.liveAudience=!!(o.decisionActive&&observer.audienceConnection);
+ if(bound){
   o.inspector=true;
   if(observer.active)o.interval='auto';
  }
@@ -184,19 +186,23 @@ function decisionManager(panel,get,sync=()=>{}){
  <small>Saved automatically for this chat. Active adds one paid background audience request per completed scene reply with three earlier turns. Both Decision modes enable Turn Inspector. Routing and observation can send up to four messages, including private dialogue and OOC. Active also sends a bounded scene summary, uses Automatic, checks time-related OOC, jumps and schedules with an extra paid request and saves scores and usage in this chat.</small>
  <div role="status"></div>
  <details><summary>Decision Connection Manager</summary>
- <small>System One API · one connection for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
+ <small>System One API · one endpoint and key for all chats. Use trusted endpoints only. Testing sends synthetic data.</small>
  <label>API endpoint<input class="text_pole" type="url" value="http://127.0.0.1:8787/v1/systemone"></label>
- <label>Model<input class="text_pole" value="jev-latest"></label>
+ <label>Standard model · routing, observation and timing<input class="text_pole" value="jev-latest"></label>
  <label>API key<input class="text_pole" type="password" autocomplete="off"></label>
+ <label><input type="checkbox" checked> Use standard model for live audience ratings</label>
+ <label>Separate live audience model<input class="text_pole" value="jev-latest" disabled></label>
+ <small>The separate audience model uses the same endpoint and API key. Routing, observation and timing always use the standard model.</small>
  <button type="button" class="menu_button">Test Decision API</button>
  <small>Saving stores the key in plain text in your SillyTavern account settings and potentially backups. Leave unsaved for this tab only.</small>
  <button type="button" class="menu_button">Save connection to account</button>
  <button type="button" class="menu_button">Clear key</button>
  </details>`;
  panel.append(box);
- const [endpoint,model,key]=box.querySelectorAll('input');
+ const [endpoint,model,key,audienceStandard,audienceModel]=box.querySelectorAll('input');
  const mode=box.querySelector('select');
  mode.value='off';
+ audienceModel.disabled=audienceStandard.checked;
  const [test,saveConnection,clear]=box.querySelectorAll('button'),status=box.querySelector('[role=status]');
  // Keep the connection separate from simulation configuration and review payloads.
  const saved=()=>get().extensionSettings?.nocDecision;
@@ -206,15 +212,22 @@ function decisionManager(panel,get,sync=()=>{}){
   if(typeof profile?.endpoint!=='string'||typeof profile.model!=='string')return;
   endpoint.value=profile.endpoint;
   model.value=profile.model;
+  audienceModel.value=typeof profile.audienceModel==='string'?profile.audienceModel:profile.model;
+  audienceStandard.checked=profile.audienceUseStandard!==false;
+  audienceModel.disabled=audienceStandard.checked;
   reuse=typeof profile.key==='string'&&!!profile.key;
   key.value='';
   key.placeholder=reuse?'Saved key · type to replace':'Enter API key';
  }
  load();
- function read(){
+ function read(modelValue=model.value){
   const profile=saved();
   const stored=reuse&&endpoint.value===profile?.endpoint?profile.key||'':'';
-  return decisionConnection(endpoint.value,key.value||stored,model.value);
+  return decisionConnection(endpoint.value,key.value||stored,modelValue);
+ }
+ function readAudience(connection=read()){
+  if(!connection)return null;
+  return audienceStandard.checked?connection:read(audienceModel.value);
  }
  function persist(profile){
   const c=get();
@@ -235,16 +248,18 @@ function decisionManager(panel,get,sync=()=>{}){
  endpoint.oninput=()=>{const keep=mode.value;editingConnection=true;stop();reuse=false;key.value='';key.placeholder='Enter key for this endpoint';resume(keep)};
  model.oninput=()=>{const keep=mode.value;editingConnection=true;stop();resume(keep)};
  key.oninput=()=>{const keep=mode.value;editingConnection=true;stop();reuse=false;key.placeholder='Enter API key';resume(keep)};
+ audienceModel.oninput=()=>{const keep=mode.value;editingConnection=true;stop();resume(keep)};
+ audienceStandard.onchange=()=>{audienceModel.disabled=audienceStandard.checked;const keep=mode.value;editingConnection=true;stop();resume(keep)};
  saveConnection.onclick=()=>{
   const connection=read();
   if(!connection){status.textContent='Enter HTTPS or loopback URL, model and key.';return}
-  persist(connection);editingConnection=false;restore();
+  persist({...connection,audienceModel:audienceModel.value.trim(),audienceUseStandard:audienceStandard.checked});editingConnection=false;restore();
   if(!status.textContent)status.textContent='Account save requested.';
  };
  clear.onclick=()=>{
   stop();key.value='';reuse=false;
   const profile=saved();
-  if(profile)persist({endpoint:profile.endpoint,model:profile.model});
+  if(profile){const cleared={...profile};delete cleared.key;persist(cleared)}
   status.textContent='Key cleared from this tab and account settings. Other open tabs may need reloading.';
  };
  function restore(){
@@ -256,13 +271,14 @@ function decisionManager(panel,get,sync=()=>{}){
   if(!['active','observe'].includes(selected)||!target(c)||!c.getCurrentChatId())return;
   mode.value=selected;
   if(!config(c).enabled){status.textContent='Paused · Director disabled.';return}
-  const connection=read();
+  const connection=read(),audienceConnection=readAudience(connection);
   if(editingConnection||!connection){
    status.textContent='Paused · save the connection or select a mode with a valid tab key.';return;
   }
-  observer={connection,active:mode.value==='active',chat:c.getCurrentChatId(),character:c.characterId,stop};
+  observer={connection,audienceConnection,active:mode.value==='active',chat:c.getCurrentChatId(),character:c.characterId,stop};
   sync();
-  status.textContent=observer.active?(config(c).skip?'Automatic · Turn Inspector on':'Skipping disabled. Increase Short turns to skip in Advanced settings.'):'Observing · Turn Inspector on';
+  const ratingPause=observer.active&&!audienceConnection?' · Live ratings paused · enter a separate audience model':'';
+  status.textContent=(observer.active?(config(c).skip?'Automatic · Turn Inspector on':'Skipping disabled. Increase Short turns to skip in Advanced settings.'):'Observing · Turn Inspector on')+ratingPause;
  }
  mode.onchange=async()=>{
   const selected=mode.value,c=get(),id=c.getCurrentChatId();
@@ -272,7 +288,7 @@ function decisionManager(panel,get,sync=()=>{}){
   if(selected!=='off'&&read())editingConnection=false;
   c.chatMetadata.nocDecisionMode=selected;
   activate(c,selected);
-  if(selected!=='off'&&!read())box.querySelector('details').open=true;
+  if(selected!=='off'&&(!read()||selected==='active'&&!readAudience()))box.querySelector('details').open=true;
   const start=revision;
   try{await c.saveMetadata()}
   catch{
@@ -1101,7 +1117,7 @@ async function assessReply(c,manual=false){
  const current=job={reply,swipe:reply.swipe_id,controller:typeof AbortController==='function'?new AbortController():null};
  updateBar();
  try{
-  const request=decisionRequest(session.connection,input,liveQuestions,metrics,current.controller?.signal);
+  const request=decisionRequest(session.audienceConnection,input,liveQuestions,metrics,current.controller?.signal);
   usage.input=metrics.input;
   const answer=await request;
   const ctx=SillyTavern.getContext(),now=ctx.chat.filter(r=>!r.is_system);
@@ -2412,7 +2428,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   const legacyLight=!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
   let light=!!legacyLight,state,prompt,previous;
   const session=observer;
-  const active=o.liveAudience&&!!trace;
+  const active=o.decisionActive&&!!trace,live=o.liveAudience&&!!trace;
   const initialScope=active&&reviewScope(ctx),accountInterval=active&&accountConfig(ctx).interval;
   const stillActive=()=>{
    const current=SillyTavern.getContext();
@@ -2442,7 +2458,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     if(trace)trace.error=message;
     mark(message);globalThis.toastr?.warning(message);abort(true);return;
    }
-   const payload={privateContext:background,...reviewInput(format,o,false,gap),audienceMode:active?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
+   const payload={privateContext:background,...reviewInput(format,o,false,gap),audienceMode:live?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    if(prior?.correction)payload.previousClockCorrection={from:time(prior.correction.from),to:time(prior.start)};
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    prompt=encode(payload);
@@ -2529,8 +2545,8 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
     const validScores=!!data.audience;
     const shifted=correction&&prior?{...prior,checkedAt:(prior.checkedAt??base)+(turnStart-base)}:prior;
-    const audience=active?liveBaseline(shifted,turnStart,data):rate(data,shifted,turnStart,clock,manual);
-    const response=audienceResponse(prior,data,active?prior?.declineFrom!=null:validScores);
+    const audience=live?liveBaseline(shifted,turnStart,data):rate(data,shifted,turnStart,clock,manual);
+    const response=audienceResponse(prior,data,live?prior?.declineFrom!=null:validScores);
     const admit=(!format.custom||seed.dates.length>0)&&data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
     if(admit&&response.ready){response.responded=true;response.declineFrom=null}
     if(!response.event)data.intervention='-';
@@ -2545,7 +2561,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   if(!format.custom){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
   state.cutSince=cutSince+(state.start-base);
   u.extra??={};u.extra[memo]=state;
-  if(state.assessment==='Manual'||active&&manual&&!state.correction?.only)ratingRequests.delete(requestKey);
+  if(state.assessment==='Manual'||live&&manual&&!state.correction?.only)ratingRequests.delete(requestKey);
   const label=light?'Short turn · +1 min':(state.correction?'Clock corrected':'Reviewed')+' · +'+state.data.minutes+' min';
   inject(chat,state,u,fp[idx],label,trace);
   if(o.alerts==="all")notice(key);

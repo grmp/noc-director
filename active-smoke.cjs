@@ -13,6 +13,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
+  assert.equal(request.model,'jev','routing, timing and comparison keep the standard model');
   const exchange=previous?JSON.parse(request.state):request.state;
   if(request.questions.duration){
    checked=exchange;
@@ -45,7 +46,8 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
    answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
-const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
+const enabled={},mode={value:'active'},audienceStandard={checked:false},audienceModel={value:'audience-jev'},
+ box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},audienceStandard,audienceModel]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
 const routine=Object.fromEntries(Object.keys(env.filterJudgments).map(key=>[key,key==='routine'?.94:.04]));
@@ -69,6 +71,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  const before=structuredClone(chat);
  settings.interval='always';settings.inspector=false;
  mode.value='active';mode.onchange();
+ assert(env.config(ctx).decisionActive&&env.config(ctx).liveAudience);
  assert.equal(env.config(ctx).interval,'auto');assert(env.config(ctx).inspector);
  mode.value='off';mode.onchange();
  assert.equal(env.config(ctx).interval,'always');assert(!env.config(ctx).inspector);
