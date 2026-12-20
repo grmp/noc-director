@@ -151,6 +151,26 @@
 }
 #noc33-scene .noc-trend[data-dir=up] {background:var(--mint-bg);color:var(--mint)}
 #noc33-scene .noc-trend[data-dir=down] {background:#ff9d9426;color:var(--red)}
+#noc33-scene button.noc-intervention {color:#ff993d;padding:4px 6px;line-height:0}
+#noc33-scene #noc-cue-text {
+  position:fixed;
+  inset:0;
+  margin:auto;
+  width:min(24rem,85vw);
+  max-height:40vh;
+  overflow:auto;
+  padding:16px;
+  border:1px solid #ff993d;
+  border-radius:12px;
+  background:#181b22;
+  color:#fff;
+  box-shadow:0 10px 36px #0009;
+  font:normal 15px/1.5 system-ui,sans-serif;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  user-select:text;
+}
+#noc33-scene .noc-intervention[hidden] {display:none}
 #noc33-scene .noc-mood {
   --mood:var(--mint);
   display:inline-flex;

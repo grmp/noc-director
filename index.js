@@ -631,9 +631,9 @@ function observeTurns(c){
  on('GENERATION_STOPPED',()=>{activeTrace=null;updateBar()});
 }
 const reviewStatus=new WeakMap();
-function updateBar(){
+function updateBar(flash=false){
  if(typeof document==='undefined')return;
- try{refreshScene()}catch{console.warn('[Director] Could not refresh scene bar')}
+ try{refreshScene(flash)}catch{console.warn('[Director] Could not refresh scene bar')}
 }
 function sceneState(c){
  const rows=c.chat.filter(x=>!x.is_system),fp=fingerprint(rows);
@@ -662,7 +662,10 @@ function sceneState(c){
  }
  if(source.missing)status=missingTime;
  else if(source.recovered)status=status.replace('Opening values','Saved clock').replace('Previous state','Saved clock');
- return {rows,fp,turn,s:state,source,instruction:current?.text,status};
+ const plan=current&&i===idx&&user.extra[memo];
+ const intervention=plan&&!plan.fast
+  ?plan.event||(plan.admit&&plan.data.entry==='override'?arrivalInstruction:'') :'';
+ return {intervention,rows,fp,turn,s:state,source,instruction:current?.text,status};
 }
 // Reconstruct authorized cues from the saved plan. Only the selected report
 // can confirm a cutaway or correct elapsed time and the resulting rating.
@@ -1261,7 +1264,7 @@ function renderDynamics(bar,c,enabled){
  menu.querySelector('[role=status]').textContent=enabled?'This chat · applies to the next rating':'Requires Active review filter';
 }
 
-function refreshScene(){
+function refreshScene(flash=false){
  if(typeof document==='undefined')return;
  const chat=document.querySelector('#chat');
  if(!chat)return;
@@ -1279,6 +1282,8 @@ function refreshScene(){
      <summary><strong class="noc-location"></strong><span class="noc-people"></span></summary>
     </details></div>
     <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span>
+     <button type="button" class="noc-intervention" hidden popovertarget="noc-cue-text" aria-label="Show Director intervention" title="Show Director intervention"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 10h20v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM1 6l5-1 3 3-7 1.5zm7-1.5 5-1 3 3-5 1zm7-1.5 5-1 1 3.5-3 .6z"/></svg></button>
+     <div id="noc-cue-text" popover="auto"></div>
      <span class="noc-mood" data-level="1" role="img" aria-label="Director mood: Neutral, level 1 of 3"><span class="noc-mood-label">Director · Neutral</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i></span></span></div>
      <div class="noc-rate-actions"><button type="button" class="noc-gear" aria-expanded="false">⚙ Dynamics</button>
      <button type="button" class="noc-stats" aria-expanded="false" aria-controls="noc-statistics">📊 Statistics</button>
@@ -1352,6 +1357,16 @@ function refreshScene(){
  set('score',(state?.data.rating??65)+'/100');
  const trend=set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady');
  trend.dataset.dir=delta==null?'none':delta>0?'up':delta<0?'down':'flat';
+ const cue=bar.querySelector('.noc-intervention');
+ const popup=bar.querySelector('#noc-cue-text');
+ const message=scene.intervention.replace(/[{}]/g,c=>c==='{'?'(':')');
+ if(popup.textContent!==message){
+  popup.hidePopover?.();
+  popup.textContent=message;
+ }
+ cue.hidden=!message;
+ if(flash===true&&scene.intervention&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  cue.animate?.([{filter:'brightness(1)'},{filter:'brightness(1.7) drop-shadow(0 0 5px orange)'},{filter:'brightness(1)'}],850);
  const mood=bar.querySelector('.noc-mood'),level=moodLevel(state);
  mood.dataset.level=String(level);
  mood.title=moodSummary(state);
@@ -2187,6 +2202,7 @@ ${recurringActivities}
 Vary pace and focus. Allow sincerity, humor and intimacy to matter even on camera.
 Give intimacy and emotional turning points room to unfold at their own pace.
 Respect refusals and consent.`;
+const arrivalInstruction='Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.';
 function sceneContext(facts){
  const lines=Object.entries(facts).filter(([,v])=>v!==undefined)
   .map(([k,v])=>'- '+k+' = '+JSON.stringify(v).replace(/[{}]/g,c=>c==='{'?'(':')'));
@@ -2226,7 +2242,7 @@ function brief(s){
    }else if(a.cut!=='-')facts.optionalCut=a.cut;
   }
   if(s.opening)facts.seating=seating(s.seed);
-  if(s.admit)facts.arrival='Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.';
+  if(s.admit)facts.arrival=arrivalInstruction;
  }
  const feedback=Number.isInteger(s.start)&&!s.continuing?
   `
@@ -2280,7 +2296,7 @@ ${JSON.stringify(format.publicFormat)}`:'';
   trace.after=typeof s==='string'?trace.before:stats(s);
  }
  reviewStatus.delete(user);
- updateBar();
+ updateBar(mode!=='Cached');
 }
 // Reports belong to the selected assistant reply. Never mutate the cached plan
 // on the user message: regenerating or switching swipes must be reversible.

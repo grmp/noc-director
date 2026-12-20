@@ -38,9 +38,9 @@ function end(){
 }
 const elements={},select=k=>elements[k]??={dataset:{}};
 let bar;
-function dashboard(){
+function dashboard(flash=false){
  env.document={querySelector:()=>({before:b=>bar=b}),getElementById:()=>bar,createElement:()=>({style:{},setAttribute(){},querySelector:select})};
- env.refreshScene();
+ env.refreshScene(flash);
  delete env.document;
 }
 const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
@@ -65,9 +65,29 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  release();await tick();dashboard();
  assert.equal(select('.noc-spinner').hidden,true);
  assert.equal(scene().s.data.rating,66);
+ const plan=chat[1].extra.nocDirector32,original=structuredClone(plan);
+ const cue=select('.noc-intervention');
+ let flashes=0;
+ cue.animate=()=>flashes++;
+ Object.assign(plan,{fast:false,event:'Surprise',admit:false});
+ dashboard(true);assert.equal(cue.hidden,false);assert.equal(flashes,1);
+ const popup=select('#noc-cue-text');
+ assert.equal(popup.textContent,'Surprise');
+ let closed=false;
+ popup.hidePopover=()=>closed=true;
+ await run('continue');dashboard();assert.equal(cue.hidden,false);assert.equal(flashes,1);
+ assert.equal(popup.textContent,'Surprise');assert.equal(closed,false);
+ chat.push({is_user:true,mes:'Next'});dashboard();assert.equal(cue.hidden,true);chat.pop();
+ assert.equal(popup.textContent,'');assert.equal(closed,true);
+ Object.assign(plan,{event:null,admit:true});plan.data.entry='admit';
+ dashboard();assert.equal(cue.hidden,true);
+ plan.data.entry='override';dashboard();assert.equal(cue.hidden,false);
+ assert.equal(popup.textContent,'Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.');
+ chat[1].extra.nocDirector32=original;dashboard();
  const savedMood=chat[1].extra.nocDirector32.mood;
  for(const [level,label] of [[1,'Neutral'],[2,'Tense'],[3,'Chaos']]){
   chat[1].extra.nocDirector32.mood=level;dashboard();
+  assert.equal(cue.hidden,true);
   assert.equal(select('.noc-mood').dataset.level,String(level));
   assert.equal(select('.noc-mood-label').textContent,'Director · '+label);
   assert.match(select('.noc-scene-info').textContent,new RegExp('Director mood · '+level+'/3 '+label));
