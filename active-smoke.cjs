@@ -13,6 +13,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  fetch:async(url,opt)=>{
   questions++;assert(!opt.body.includes('PRIVATE'));
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
+  assert.equal(request.model,'jev','routing, timing and comparison keep the standard model');
   const exchange=previous?JSON.parse(request.state):request.state;
   if(request.questions.duration){
    checked=exchange;
@@ -45,7 +46,8 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
    answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
-const enabled={},mode={value:'active'},box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},enabled]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
+const enabled={},mode={value:'active'},audienceStandard={checked:false},audienceModel={value:'audience-jev'},
+ box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},audienceStandard,audienceModel]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
 env.decisionManager({append(){}},()=>ctx);delete env.document;
 const routine=Object.fromEntries(Object.keys(env.filterJudgments).map(key=>[key,key==='routine'?.94:.04]));
@@ -69,6 +71,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  const before=structuredClone(chat);
  settings.interval='always';settings.inspector=false;
  mode.value='active';mode.onchange();
+ assert(env.config(ctx).decisionActive&&env.config(ctx).liveAudience);
  assert.equal(env.config(ctx).interval,'auto');assert(env.config(ctx).inspector);
  mode.value='off';mode.onchange();
  assert.equal(env.config(ctx).interval,'always');assert(!env.config(ctx).inspector);
@@ -78,6 +81,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  delete settings.interval;
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
+ assert.equal(state().mood,1,'short turns inherit the saved mood');
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
  const old=usage(),q=questions;await run('regenerate');assert.equal(usage(),old);assert.equal(questions,q);
  await next();assert(state().fast);
@@ -102,9 +106,11 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  await next('offline');
  assert.equal(payload.history.length,10);
  assert.equal(last().input,last().originalInput);
+ reset();state().checkedAt=state().clock-119;await next();
+ assert(last().jev.sent,'Live ratings do not require a scheduled Director check');
  const guards=[
   ['manual',()=>env.ratingRequests.add(env.ratingKey(ctx)),/Manual/],
-  ['quota',p=>p.checkedAt=p.clock-119,/Rating/],
+
   ['cast',p=>p.review=p.clock-29,/Offscreen/],
   ['cutaway',p=>p.cutSince=p.clock-89,/Cutaway/],
   ['admission',p=>p.admit=true,/Arrival/],
@@ -186,6 +192,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(state().clock-state().checkedAt,106);assert.equal(state().clock-state().review,17);
  assert.equal(state().clock-state().cutSince,52);assert.equal(state().data.nextEvent.at-state().data.nextEvent.since,20);
  assert.equal(state().declineFrom,73);assert(!state().event&&!state().admit);
+ assert.equal(state().mood,previous.mood,'clock-only corrections preserve mood');
  assert.deepEqual(state().cancelled,[2]);assert.deepEqual(state().used,[1]);
  assert(env.ratingRequests.delete(env.ratingKey(ctx)));assert.deepEqual(chat[1].extra.nocDirector32,previous);
  assert.match(log(),/Day 2 .*05:13 → Day 3 .*10:00/);assert.match(log(),/relative .*05:28 → .*10:15/);
