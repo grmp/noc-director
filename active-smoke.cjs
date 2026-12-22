@@ -3,6 +3,7 @@ const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
 let calls=0,questions=0,answer,failed=false,payload;
+const decisionBodies=[];
 let timing,revision,checked;
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
@@ -11,7 +12,7 @@ const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{descri
  }};
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,DOMException,SillyTavern:{getContext:()=>ctx},console,
  fetch:async(url,opt)=>{
-  questions++;assert(!opt.body.includes('PRIVATE'));
+  questions++;decisionBodies.push(opt.body);assert(!opt.body.includes('PRIVATE'));
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
   assert.equal(request.model,'jev','routing, timing and comparison keep the standard model');
   const exchange=previous?JSON.parse(request.state):request.state;
@@ -45,7 +46,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   return {ok:true,json:async()=>({usage:{input_tokens:100,output_tokens:20},
    answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,directionRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
 const enabled={},mode={value:'active'},audienceStandard={checked:false},audienceModel={value:'audience-jev'},
  box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},audienceStandard,audienceModel]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
@@ -271,6 +272,25 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  delete data.clockCorrection;data.minutes=2;data.nextEvent={title:'Relay',stamp:'2025-07-14T10:15'};
  await run();assert.equal(payload.previousClockCorrection.to.stamp,'2025-07-14T10:00');
  assert.equal(state().clock,3482);assert(!state().correction);assert.equal(state().data.nextEvent.basis,'relative');
+ // A queued direction deterministically bypasses Active routing and short-turn reuse.
+ reset();mode.value='active';await mode.onchange();
+ Object.assign(data,{transition:'scene',minutes:1,clockCorrection:null,nextEvent:null,timeRelated:false,
+  entry:'none',naturalBreak:false,protect:false,majorResolution:false,intervention:'-'});
+ const raw='RAW ACTIVE DIRECTION',generated='Slow the pacing for one turn without deciding any reaction.';
+ data.narratorInstruction=generated;
+ const directionKey=env.ratingKey(ctx);env.directionRequests.set(directionKey,raw);
+ const directorCalls=calls,decisionCalls=questions,decisionPayloads=decisionBodies.length;
+ await next(routine,'"Yes"','Still here.');
+ assert.equal(calls,directorCalls+1);assert.equal(questions,decisionCalls);
+ assert.equal(decisionBodies.length,decisionPayloads);assert.equal(last().reason,'Player direction queued');
+ assert.equal(last().calls,1);assert(!last().jev.sent);assert.equal(state().fast,false);
+ assert.equal(payload.playerDirection,raw);assert(!JSON.stringify(last()).includes(raw));
+ assert(!decisionBodies.some(body=>body.includes(raw)));
+ assert.equal(state().data.narratorInstruction,generated);assert(!env.directionRequests.has(directionKey));
+ const directedPrompt=chat.at(-1).extra.noc33Instruction.text;
+ assert.match(directedPrompt,/## Player-approved direction/);assert(directedPrompt.includes(generated));
+ assert(!directedPrompt.includes(raw));assert(!JSON.stringify(chat).includes(raw));
+ data.narratorInstruction='-';
  chat[1].mes='changed';assert.equal(usage(),'');
  console.log('PASS. Active routing, clock repairs, day boundaries, event timing, replanning, API failure, cache and accounting (mocked).');
 })().catch(err=>{console.error(err);process.exitCode=1});

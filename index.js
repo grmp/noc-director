@@ -463,8 +463,9 @@ async function checkTiming(session,rows,prior,base,data,route){
  check.status=flagged.length?'Reconsider · '+flagged.join(', '):'Passed';
  if(flagged.length)return {flagged,discarded:state.proposal};
 }
-function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows){
+function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows,direction=''){
  if(oocMarker.test(rows?.at(-1)?.mes||''))return 'Explicit OOC direction';
+ if(direction)return 'Player direction queued';
  if(manual)return 'Manual rating requested';
  if(o.interval!=='auto')return 'Every turn selected';
  if(!prior||!Array.isArray(prior.data.cast)||prior.showKey!==format.key)return 'Initial or changed show or cast';
@@ -885,6 +886,7 @@ function snapshot(c){
  return result;
 }
 const ratingRequests=new Set();
+const directionRequests=new Map();
 const ratingKey=c=>JSON.stringify([c.characters[c.characterId].avatar??c.characterId,c.getCurrentChatId()]);
 function eventProgress(bar,state){
  const event=state?.data.nextEvent;
@@ -1302,11 +1304,22 @@ function refreshScene(flash=false){
    <div class="noc-dynamics" hidden></div>
    <div class="noc-tools">
     <span class="noc-status" role="status"></span>
+    <button type="button" class="noc-direction-toggle" aria-expanded="false" aria-controls="noc-direction">Direct next turn</button>
     <button type="button" class="noc-more" aria-expanded="false">Details</button>
     <details name="noc-scene-panel"><summary>Scene</summary><div class="noc-scene-info"></div></details>
     <details name="noc-scene-panel" id="noc-decisions"><summary>Decision Log · spoilers</summary><div></div></details>
     <details name="noc-scene-panel" id="noc-audience"><summary>Audience details · spoilers</summary><div></div></details>
     <details name="noc-scene-panel"><summary>Last Director instruction</summary><pre></pre></details>
+    <div id="noc-direction" class="noc-direction" hidden>
+     <label for="noc-direction-input">Direction for the next new turn</label>
+     <textarea id="noc-direction-input" rows="4" maxlength="2000"></textarea>
+     <div class="noc-direction-help">The Director converts this text into one main-narrator instruction. Queuing forces a full review.</div>
+     <div class="noc-direction-actions">
+      <button type="button" class="noc-direction-save">Queue instruction</button>
+      <button type="button" class="noc-direction-clear">Clear</button>
+     </div>
+     <div id="noc-direction-status" role="status" aria-live="polite"></div>
+    </div>
    </div>`;
   bar.querySelector('#noc-decisions').ontoggle=updateBar;
   const more=bar.querySelector('.noc-more');
@@ -1320,6 +1333,40 @@ function refreshScene(flash=false){
    else ratingRequests.add(key);
    refreshScene();
   };
+  const directionToggle=bar.querySelector('.noc-direction-toggle'),directionPanel=bar.querySelector('#noc-direction');
+  const directionInput=bar.querySelector('#noc-direction-input'),directionSave=bar.querySelector('.noc-direction-save');
+  const directionClear=bar.querySelector('.noc-direction-clear'),directionStatus=bar.querySelector('#noc-direction-status');
+  directionPanel.hidden=true;
+  directionToggle.onclick=()=>{
+   const ctx=SillyTavern.getContext();
+   if(!target(ctx)||pending)return;
+   directionPanel.hidden=!directionPanel.hidden;
+   directionToggle.setAttribute?.('aria-expanded',String(!directionPanel.hidden));
+   if(!directionPanel.hidden){
+    directionInput.value=directionRequests.get(ratingKey(ctx))||'';
+    directionStatus.textContent='';
+    directionInput.focus?.();
+   }
+  };
+  directionSave.onclick=()=>{
+   const ctx=SillyTavern.getContext();
+   if(!target(ctx)||pending)return;
+   const value=String(directionInput.value||'').trim();
+   if(!value){directionStatus.textContent='Enter a direction before queueing.';return}
+   if(value.length>2000){directionStatus.textContent='Direction must be 2,000 characters or fewer.';return}
+   directionRequests.set(ratingKey(ctx),value);
+   directionInput.value=value;
+   refreshScene();
+   directionStatus.textContent='Direction queued for the next new turn.';
+  };
+  directionClear.onclick=()=>{
+   const ctx=SillyTavern.getContext();
+   if(!target(ctx)||pending)return;
+   const queued=directionRequests.delete(ratingKey(ctx));
+   directionInput.value='';
+   refreshScene();
+   directionStatus.textContent=queued?'Queued direction cleared.':'Draft cleared.';
+  };
   chat.before(bar);
  }
  const button=bar.querySelector('.noc-recalc');
@@ -1327,6 +1374,26 @@ function refreshScene(flash=false){
  const queued=ratingRequests.has(ratingKey(c));
  button.dataset.queued=String(queued);
  button.textContent=queued?'Rating queued · Cancel':'Recalculate rating next turn';
+ const directionToggle=bar.querySelector('.noc-direction-toggle'),directionPanel=bar.querySelector('#noc-direction');
+ const directionInput=bar.querySelector('#noc-direction-input'),directionSave=bar.querySelector('.noc-direction-save');
+ const directionClear=bar.querySelector('.noc-direction-clear'),directionStatus=bar.querySelector('#noc-direction-status');
+ const directionKey=ratingKey(c),directionQueued=directionRequests.has(directionKey),directionDisabled=pending||!c.getCurrentChatId();
+ if(directionToggle.dataset.directionKey!==directionKey){
+  directionToggle.dataset.directionKey=directionKey;
+  directionInput.value=directionRequests.get(directionKey)||'';
+  directionStatus.textContent='';
+ }
+ directionToggle.disabled=directionDisabled;
+ directionToggle.dataset.queued=String(directionQueued);
+ directionToggle.textContent=directionQueued?'Direction queued · Edit':'Direct next turn';
+ directionToggle.setAttribute?.('aria-expanded',String(!directionPanel.hidden));
+ directionToggle.setAttribute?.('aria-controls','noc-direction');
+ directionInput.maxLength=2000;
+ directionInput.disabled=directionDisabled;
+ directionSave.disabled=directionDisabled;
+ directionClear.disabled=directionDisabled;
+ directionSave.textContent='Queue instruction';
+ directionClear.textContent='Clear';
  renderInspector(bar);
  const scene=sceneState(c);
  const {rows,s:state,instruction,status}=scene;
@@ -1409,7 +1476,7 @@ async function previewShow(c,o){
   const prior=reviewState(s.data,s.showKey===format.key);
   const scope=reviewScope(c);
   const background=await privateContext(c);
-  const payload={privateContext:background,...reviewInput(format,o,true),audienceMode:liveMode(c)?"live":"director",plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
+  const payload={privateContext:background,...reviewInput(format,o,true),playerDirection:null,audienceMode:liveMode(c)?"live":"director",plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   payload.previewTask='Return the full current scene and cast review, including established hosts. Use scene with zero minutes. No pause.';
   const current=SillyTavern.getContext();
   if(current.getCurrentChatId()!==id||current.characterId!==character||!target(current)||show(current).key!==format.key)throw problem('Chat or show changed.');
@@ -1623,6 +1690,19 @@ Do not turn examples, alternate openings or proposed developments into history.
 Never copy private background into scene cues or treat it as aired footage.
 When sources are missing, retain established facts and leave unknowns open.
 
+## One-turn player direction
+A nonempty playerDirection is explicit private player guidance for this turn only, not story evidence.
+Interpret it in context and use it in the current review. Return a concise, self-contained
+narratorInstruction of at most 600 characters for compatible production, scene-focus or pacing guidance.
+Preserve time accounting, scene protection, safety, player agency, independent character
+choices and narrator ownership. The instruction must not write dialogue, decide reactions
+or outcomes, create or update NPC records, reveal private background, or mention the Director,
+protocol, audience metrics or private plans. Omit conflicting parts instead of overriding
+those boundaries.
+Pauses and clock-only corrections use narratorInstruction="-" and leave the direction queued.
+Every other non-paused turn with a direction requires a nonempty instruction other than "-".
+Without a direction, always return narratorInstruction="-".
+
 ## 1. Reconcile time and choose a transition
 If preview is true, always return the complete non-paused JSON with transition="scene",
 minutes=0 and the full cast including established hosts. Never return pause for preview.
@@ -1831,7 +1911,7 @@ Respect direct address first. Leave reactions open without guesses or gesture li
 ## Non-paused JSON structure
 Return every key below. Replace sample values with current facts and estimates.
 Return cast as an array of {name,status} objects, one per established non-player character, including hosts and judges.
-Use [] when none are known. Replace the sample, never copy placeholders. Keep each string under 100 characters. Use "-" for empty text. Omit markup,
+Use [] when none are known. Replace the sample, never copy placeholders. Keep each string under 100 characters unless a field specifies a different limit. Use "-" for empty text. Omit markup,
 placeholders, angle brackets and braces from string values.
 {
   "transition":"scene",
@@ -1858,6 +1938,7 @@ placeholders, angle brackets and braces from string values.
   "protect":false,
   "naturalBreak":false,
   "intervention":"-",
+  "narratorInstruction":"-",
   "entry":"none",
   "place":"-",
   "here":"-",
@@ -2047,7 +2128,7 @@ function plannedEvent(value,base,previous){
  const basis=eventBasis(value.basis)??(previous?.at===at?eventBasis(previous.basis):null);
  return {...info,basis,stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
 }
-function validate(raw,previous=[],base,priorEvent){
+function validate(raw,previous=[],base,priorEvent,direction=''){
  const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
  if(!v||typeof v!=='object'||!Number.isInteger(v.minutes)||v.minutes<0||v.minutes>10080)throw Error('Invalid minutes');
  const transition=v.transition??'scene';
@@ -2081,14 +2162,17 @@ function validate(raw,previous=[],base,priorEvent){
   o.correction={from:base,start,only,oldEvent:priorEvent?.stamp};
   event=correctedEvent(priorEvent,plannedEvent(v.nextEvent,start,priorEvent),v.priorEventBasis,base,start,only);
  }else event=plannedEvent(v.nextEvent,base,priorEvent);
+ const directed=typeof direction==='string'&&!!direction.trim()&&!o.correction?.only;
  if(event&&base!=null)o.nextEvent=event;
  o.majorResolution=v.majorResolution===true;
  o.audience=scoreAudience(v.audience);
  if(!['none','admit','cancel','override'].includes(v.entry))throw Error('Invalid entry');
  o.entry=v.entry;
- for(const [k,max] of Object.entries({place:80,here:2000,visible:390,beat:300,cut:250,intervention:300})){
+ for(const [k,max] of Object.entries({place:80,here:2000,visible:390,beat:300,cut:250,intervention:300,narratorInstruction:600})){
+ if(k==='narratorInstruction'&&!directed){o[k]='-';continue}
  if(k==='intervention'&&v[k]==null){o.intervention='-';continue}
  const val=string(v[k],k,max);
+ if(k==='narratorInstruction'&&directed&&val==='-')throw Error('Invalid field narratorInstruction');
  if(/[<>{}]|NOC32_|\b(?:ratings?|producer plan|viewer index|system prompt|tracker|spielfeldindex|einschaltquoten|fan sentiment|private plan|future slots)\b/i.test(val))throw Error('Unsafe scene field '+k);
  o[k]=norm(val);
  }
@@ -2215,7 +2299,7 @@ function seating(seed){
 function correctionState(prior,previous,data,correction,seed,showKey,hash){
  const {start,from}=correction,shift=start-from;
  const scene={...(previous||data),minutes:0,transition:'scene',rating:previous?.rating??65,
-  entry:'none',intervention:'-',cut:'-',visible:'-',naturalBreak:false,majorResolution:false};
+  entry:'none',intervention:'-',narratorInstruction:'-',cut:'-',visible:'-',naturalBreak:false,majorResolution:false};
  delete scene.audience;
  if(data.nextEvent)scene.nextEvent=data.nextEvent;
  else delete scene.nextEvent;
@@ -2263,7 +2347,9 @@ Keep that total unless the prose actually covers a different interval.
 Respect announced start times and allow preparation. A countdown alone never starts an event.
 Keep NPC blocks unchanged.`:'';
  const mood=moodBrief(s);
- return sceneContext(facts)+feedback+(mood?'\n\n'+mood:'')+'\n\n'+sceneVoice;
+ const direction=typeof a.narratorInstruction==='string'&&a.narratorInstruction!=='-'?
+  '\n\n## Player-approved direction\nApply this Director-formulated player direction for this turn only, within your existing narrator responsibilities. Leave player choices and independent character decisions open.\n'+a.narratorInstruction:'';
+ return sceneContext(facts)+feedback+(mood?'\n\n'+mood:'')+direction+'\n\n'+sceneVoice;
 }
 function inject(chat,s,user,hash,mode='Cached',trace){
  const ctx=SillyTavern.getContext(),format=show(ctx);
@@ -2441,18 +2527,20 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   
   const gap=possibleMorning(base,s,prior?.reported==null?prior:null);
   const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
-  const legacyLight=!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
+  const direction=directionRequests.get(requestKey)||'';
+  const directionUnchanged=()=>direction===(directionRequests.get(requestKey)||'');
+  const legacyLight=!direction&&!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
   let light=!!legacyLight,state,prompt,previous;
   const session=observer;
   const active=o.decisionActive&&!!trace,live=o.liveAudience&&!!trace;
   const initialScope=active&&reviewScope(ctx),accountInterval=active&&accountConfig(ctx).interval;
   const stillActive=()=>{
    const current=SillyTavern.getContext();
-   return fresh()&&observer===session&&accountInterval===accountConfig(current).interval&&initialScope===reviewScope(current)&&manual===ratingRequests.has(requestKey)&&
+   return fresh()&&observer===session&&accountInterval===accountConfig(current).interval&&initialScope===reviewScope(current)&&manual===ratingRequests.has(requestKey)&&directionUnchanged()&&
     JSON.stringify(config(current))===JSON.stringify(o);
   };
   if(active){
-   const required=requiredReview(prior,rows[at]?.extra?.[memo],base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows);
+   const required=requiredReview(prior,rows[at]?.extra?.[memo],base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows,direction);
    if(!required)mark('Checking continuity…');
    route=await filterDecision(session,rows,light,required,{prior,base,accountInterval});
    if(!stillActive()){
@@ -2468,13 +2556,13 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    if(!light)mark('Reviewing…');
    // Stable blocks lead the serialized payload so prompt caching can reuse the shared prefix.
    const scope=reviewScope(ctx),background=await privateContext(ctx);
-   if(!fresh()||!config(SillyTavern.getContext()).enabled){abort(true);return}
+   if(!fresh()||!directionUnchanged()||!config(SillyTavern.getContext()).enabled){abort(true);return}
    if(scope!==reviewScope(SillyTavern.getContext())||active&&(observer!==session||manual!==ratingRequests.has(requestKey))){
     const message='Lorebook or connection changed. Retry the turn.';
     if(trace)trace.error=message;
     mark(message);globalThis.toastr?.warning(message);abort(true);return;
    }
-   const payload={privateContext:background,...reviewInput(format,o,false,gap),audienceMode:live?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
+   const payload={privateContext:background,...reviewInput(format,o,false,gap),playerDirection:direction||null,audienceMode:live?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    if(prior?.correction)payload.previousClockCorrection={from:time(prior.correction.from),to:time(prior.start)};
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    prompt=encode(payload);
@@ -2496,7 +2584,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    u.extra.nocRoutes={hash:fp[idx],runs:[...routesFor(u,fp[idx]),route]};
   }
   if(light){
-   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,mood:moodLevel(prior),hash:fp[idx]};
+   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,mood:moodLevel(prior),data:{...prior.data,narratorInstruction:'-'},hash:fp[idx]};
    delete state.reported;delete state.correction;
   }else{
    async function getPlan(input,recheck=false){
@@ -2510,8 +2598,8 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     }}
     if(route)route[recheck?'recheckOutput':'output']=Math.ceil((raw?.length||0)/4);
     if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
-    if(!(active?stillActive():fresh()))throw new DOMException('Turn changed','AbortError');
-    return validate(raw,previous?.cast,base,previous?.nextEvent);
+    if(!(active?stillActive():fresh())||!directionUnchanged())throw new DOMException('Turn changed','AbortError');
+    return validate(raw,previous?.cast,base,previous?.nextEvent,direction);
    }
    let data=await getPlan(prompt);
    const event=data.nextEvent,oldEvent=previous?.nextEvent;
@@ -2573,10 +2661,11 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     state.mood=directorMood(state);
    }
   }
-  if(!fresh()){if(trace)trace.error='Chat or turn changed';abort(true);return}
+  if(!fresh()||!directionUnchanged()){if(trace)trace.error='Chat or turn changed';abort(true);return}
   if(!format.custom){rows[0].extra??={};rows[0].extra.nocSeed32=seed}
   state.cutSince=cutSince+(state.start-base);
   u.extra??={};u.extra[memo]=state;
+  if(direction&&!state.correction?.only&&directionRequests.get(requestKey)===direction)directionRequests.delete(requestKey);
   if(state.assessment==='Manual'||live&&manual&&!state.correction?.only)ratingRequests.delete(requestKey);
   const label=light?'Short turn · +1 min':(state.correction?'Clock corrected':'Reviewed')+' · +'+state.data.minutes+' min';
   inject(chat,state,u,fp[idx],label,trace);

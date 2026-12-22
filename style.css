@@ -433,6 +433,56 @@
 #noc33-scene #noc-inspector details[open]>summary {color:var(--mint)}
 #noc33-scene #noc-inspector details[open]>summary::after {transform:rotate(225deg)}
 
+/* --- one-turn player direction ----------------------------------------- */
+#noc33-scene .noc-direction-toggle {
+  border:1px solid var(--mint-line);
+  background:var(--mint-bg);
+  color:var(--mint);
+  font-weight:600;
+}
+#noc33-scene .noc-direction-toggle[data-queued=true] {
+  border-color:var(--mint);
+  background:var(--mint);
+  color:#0d2a25;
+}
+#noc33-scene #noc-direction {
+  flex:1 0 100%;
+  min-width:0;
+  display:grid;
+  gap:6px;
+  padding:8px;
+  border:1px solid var(--tile-line);
+  border-radius:10px;
+  background:var(--tile);
+}
+#noc33-scene #noc-direction[hidden] {display:none}
+#noc33-scene #noc-direction label {color:var(--ink);font-weight:600}
+#noc33-scene #noc-direction-input {
+  box-sizing:border-box;
+  width:100%;
+  min-height:6em;
+  resize:vertical;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--well);
+  color:var(--ink);
+  font:inherit;
+  line-height:1.45;
+}
+#noc33-scene #noc-direction-input:focus-visible {outline:2px solid var(--mint);outline-offset:-2px}
+#noc33-scene #noc-direction-input:disabled {opacity:.55;cursor:wait}
+#noc33-scene .noc-direction-help {color:var(--soft);font-size:.88em}
+#noc33-scene .noc-direction-actions {display:flex;flex-wrap:wrap;gap:6px}
+#noc33-scene :is(.noc-direction-save,.noc-direction-clear) {
+  border:1px solid var(--mint-line);
+  background:var(--mint-bg);
+  color:var(--mint);
+}
+#noc33-scene .noc-direction-clear {border-color:var(--line);background:transparent;color:var(--soft)}
+#noc33-scene #noc-direction-status {color:var(--amber);font-size:.88em;white-space:pre-wrap}
+#noc33-scene #noc-direction-status:empty {display:none}
+
 /* --- responsive --------------------------------------------------------- */
 @container (max-width:1100px) {
   #noc33-scene .noc-tools>button.noc-more {display:inline-flex;align-items:center}
@@ -459,6 +509,7 @@
   #noc33-scene .noc-cast summary {padding-left:0}
   #noc33-scene .noc-tools {gap:4px;padding:4px 8px}
   #noc33-scene .noc-status {flex-basis:100%}
+  #noc33-scene .noc-direction-actions>button {flex:1 1 8em}
 }
 @media (prefers-reduced-motion:reduce) {
   #noc33-scene .noc-recalc::before,
