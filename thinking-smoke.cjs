@@ -123,6 +123,54 @@ async function run(){
   }
  }
 
+ // --- Test 7: reasoningEffort=auto sends empty overridePayload ---
+ {
+  let capturedPayload=null;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts,overridePayload)=>{
+   capturedPayload=overridePayload;
+   return {content:'{"minutes":5}'};
+  });
+  await sandbox.request(c,{profile:'p1',tokens:100,debug:false,reasoningEffort:'auto'},'sys','prompt',100,null);
+  assert.deepEqual(capturedPayload,{},'auto should send empty overridePayload');
+  console.log('Test 7 PASS: reasoningEffort=auto sends no reasoning_effort override');
+ }
+
+ // --- Test 8: reasoningEffort=high passes reasoning_effort in overridePayload ---
+ {
+  let capturedPayload=null;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts,overridePayload)=>{
+   capturedPayload=overridePayload;
+   return {content:'{"minutes":5}'};
+  });
+  await sandbox.request(c,{profile:'p1',tokens:100,debug:false,reasoningEffort:'high'},'sys','prompt',100,null);
+  assert.deepEqual(capturedPayload,{reasoning_effort:'high'});
+  console.log('Test 8 PASS: reasoningEffort=high passes reasoning_effort=high');
+ }
+
+ // --- Test 9: reasoningEffort is passed in streaming path too ---
+ {
+  let capturedPayload=null;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts,overridePayload)=>{
+   capturedPayload=overridePayload;
+   return async function*(){yield {text:'{"minutes":5}',state:{reasoning:''}};};
+  });
+  await sandbox.request(c,{profile:'p1',tokens:100,debug:false,reasoningEffort:'medium'},'sys','prompt',100,null,()=>{});
+  assert.deepEqual(capturedPayload,{reasoning_effort:'medium'});
+  console.log('Test 9 PASS: reasoningEffort passed in streaming path');
+ }
+
+ // --- Test 10: missing reasoningEffort (legacy config) sends empty overridePayload ---
+ {
+  let capturedPayload=null;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts,overridePayload)=>{
+   capturedPayload=overridePayload;
+   return {content:'{"minutes":5}'};
+  });
+  await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null);
+  assert.deepEqual(capturedPayload,{},'missing reasoningEffort should send empty overridePayload');
+  console.log('Test 10 PASS: missing reasoningEffort (legacy) sends no override');
+ }
+
  console.log('All thinking smoke tests passed.');
 }
 run().catch(e=>{console.error('FAIL:',e);process.exit(1)});

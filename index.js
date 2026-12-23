@@ -1,7 +1,7 @@
 /* Reality TV Director. SillyTavern single-character Chat Completion only. Optional account-level Decision API. */
 (()=>{
 'use strict';
-const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,npcs:30,soft:true,debug:false,alerts:'errors'};
+const defaults={enabled:true,inspector:false,progress:true,profile:'',tokens:2100,interval:'auto',skip:2,history:10,npcs:30,soft:true,debug:false,alerts:'errors',reasoningEffort:'auto'};
 const accountConfig=c=>({...defaults,...c.extensionSettings?.nocDirector33});
 const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
 const nocFormat=`NO OFF-CAMERA • Villa Mirador, Mallorca. An 18-day dating competition with a live stream, evening edit and social clips. No cast internet. Bathrooms and changing cubicles are private. Celeste hosts and never dates.
@@ -106,10 +106,11 @@ async function request(c,o,system,prompt,limit=o.tokens,trace,onThinking){
  const profile=profiles(c).find(p=>p.id===o.profile);
  if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profile or Connection Manager unavailable');
  if(trace)trace.started=performance.now();
+ const effort=o.reasoningEffort&&o.reasoningEffort!=='auto'?{reasoning_effort:o.reasoningEffort}:{};
  if(onThinking){
   let text='',shown='',received=false;
   try{
-   const stream=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:true,extractData:true,includePreset:true,includeInstruct:false});
+   const stream=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:true,extractData:true,includePreset:true,includeInstruct:false},effort);
    if(typeof stream==='function'){
     for await(const chunk of stream()){
      received=true;
@@ -134,7 +135,7 @@ async function request(c,o,system,prompt,limit=o.tokens,trace,onThinking){
    console.warn('[Director] Streaming unavailable, using non-streaming',err?.message);
   }
  }
- const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false});
+ const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false},effort);
  if(!result?.content?.trim())throw problem('The profile returned an empty response');
  return result.content;
 }
@@ -1652,6 +1653,10 @@ function mount(){
  group('Advanced settings');
  field('interval','Simulation',{auto:'Automatic',always:'Every turn'});
  field('tokens','Output tokens',[512,16000]);
+ field('reasoningEffort','Thinking effort',{auto:'Auto',min:'Minimum',low:'Low',medium:'Medium',high:'High',max:'Maximum'});
+ const effortNote=document.createElement('small');
+ effortNote.textContent='Reasoning effort for profile connections, following SillyTavern logic. Auto uses the profile or provider default. The active connection path uses the global AI Response Configuration setting.';
+ panel.append(effortNote);
  field('skip','Short turns to skip',[0,8]);
  field('history','History messages',[2,50]);
  const cadence=document.createElement('small');
