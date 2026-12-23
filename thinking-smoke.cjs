@@ -1,0 +1,128 @@
+// Mocked structural check for the streaming Thinking display in the review progress popup.
+// Run from the repository root: node thinking-smoke.cjs
+const assert=require('assert');
+const fs=require('fs');
+const vm=require('vm');
+process.chdir(__dirname);
+const code=fs.readFileSync('index.js','utf8');
+
+// Extract the request function for isolated testing.
+const requestSrc=code.match(/async function request\(c,o,system,prompt,limit=o\.tokens,trace,onThinking\)\{[\s\S]*?\n\}\n/)[0];
+
+// Dependencies used by request (defined directly to avoid regex extraction issues).
+const prelude=`
+function problem(label){return Object.assign(new Error(label),{publicMessage:label})}
+const profiles=c=>(c.extensionSettings?.connectionManager?.profiles||[]).filter(p=>p.id&&p.model&&(c.CONNECT_API_MAP?.[p.api]?.selected==='openai'||(!c.CONNECT_API_MAP?.[p.api]&&p.mode==='cc')));
+`;
+
+function makeContext(sendRequest){
+ const sandbox={console};
+ vm.createContext(sandbox);
+ vm.runInContext(prelude+'\n'+requestSrc,sandbox);
+ const c={
+  mainApi:'openai',
+  extensionSettings:{connectionManager:{profiles:[{id:'p1',model:'m',api:'openai',mode:'cc'}]}},
+  CONNECT_API_MAP:{openai:{selected:'openai'}},
+  ConnectionManagerRequestService:{sendRequest},
+ };
+ return {sandbox,c};
+}
+
+async function run(){
+ // --- Test 1: Streaming with native reasoning ---
+ {
+  const thinking=[];
+  const chunks=[
+   {text:'',state:{reasoning:'Let me analyze'}},
+   {text:'',state:{reasoning:'Let me analyze the scene'}},
+   {text:'{"minutes":5',state:{reasoning:'Let me analyze the scene'}},
+   {text:'{"minutes":5,"transition":"scene"}',state:{reasoning:'Let me analyze the scene'}},
+  ];
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts)=>{
+   assert.equal(opts.stream,true,'stream flag should be true when onThinking is set');
+   return async function*(){for(const chunk of chunks)yield chunk;};
+  });
+  const result=await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null,t=>thinking.push(t));
+  assert.equal(result,'{"minutes":5,"transition":"scene"}');
+  assert.deepEqual(thinking,['Let me analyze','Let me analyze the scene']);
+  console.log('Test 1 PASS: native reasoning streams cumulatively');
+ }
+
+ // --- Test 2: Streaming with <think> tags in content ---
+ {
+  const thinking=[];
+  const chunks=[
+   {text:'<think>Let me',state:{reasoning:''}},
+   {text:'<think>Let me think</think>{"minutes":5',state:{reasoning:''}},
+   {text:'<think>Let me think</think>{"minutes":5,"transition":"scene"}',state:{reasoning:''}},
+  ];
+  const {sandbox,c}=makeContext(async()=>async function*(){for(const chunk of chunks)yield chunk;});
+  const result=await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null,t=>thinking.push(t));
+  assert.equal(result,'<think>Let me think</think>{"minutes":5,"transition":"scene"}');
+  assert.deepEqual(thinking,['Let me','Let me think']);
+  console.log('Test 2 PASS: <think> tags extracted from streaming content');
+ }
+
+ // --- Test 3: Fallback when streaming fails before any chunks ---
+ {
+  const thinking=[];
+  let calls=0;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts)=>{
+   calls++;
+   if(opts.stream)throw new Error('Streaming not supported');
+   return {content:'{"minutes":5}',reasoning:'Fallback reasoning'};
+  });
+  const result=await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null,t=>thinking.push(t));
+  assert.equal(result,'{"minutes":5}');
+  assert.equal(calls,2,'should fall back to non-streaming');
+  console.log('Test 3 PASS: falls back to non-streaming on streaming failure');
+ }
+
+ // --- Test 4: No onThinking -> non-streaming path unchanged ---
+ {
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts)=>{
+   assert.equal(opts.stream,false,'stream flag should be false without onThinking');
+   return {content:'{"minutes":5}'};
+  });
+  const result=await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null);
+  assert.equal(result,'{"minutes":5}');
+  console.log('Test 4 PASS: non-streaming path unchanged without onThinking');
+ }
+
+ // --- Test 5: generateRaw path unaffected ---
+ {
+  const sandbox={console};
+  vm.createContext(sandbox);
+  vm.runInContext(prelude+'\n'+requestSrc,sandbox);
+  const c={mainApi:'openai',generateRaw:async()=>'{"minutes":5}'};
+  const result=await sandbox.request(c,{profile:'',tokens:100,debug:false},'sys','prompt',100,null,()=>{});
+  assert.equal(result,'{"minutes":5}');
+  console.log('Test 5 PASS: generateRaw path unaffected by onThinking');
+ }
+
+ // --- Test 6: Streaming error mid-stream propagates (no fallback) ---
+ {
+  let calls=0;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts)=>{
+   calls++;
+   if(opts.stream){
+    return async function*(){
+     yield {text:'partial',state:{reasoning:'thinking'}};
+     throw new Error('Stream broken');
+    };
+   }
+   return {content:'{"minutes":5}'};
+  });
+  try{
+   await sandbox.request(c,{profile:'p1',tokens:100,debug:false},'sys','prompt',100,null,()=>{});
+   assert.fail('should have thrown');
+  }catch(err){
+   assert.equal(err.message,'Stream broken');
+   assert.equal(calls,1,'should not fall back after streaming started');
+   console.log('Test 6 PASS: mid-stream errors propagate without fallback');
+  }
+ }
+
+ console.log('All thinking smoke tests passed.');
+}
+run().catch(e=>{console.error('FAIL:',e);process.exit(1)});

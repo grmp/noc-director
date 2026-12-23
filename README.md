@@ -117,7 +117,7 @@ For standalone diagnostics, enable **Turn Inspector** under **Display & diagnost
 - **Pre-send prompt · Exact match** confirms that the recorded instruction was present in the prompt SillyTavern exposed before sending. The narrator may still interpret it differently.
 - **Narrator reply** shows the received report duration when available. Check **Errors** and **Director output** if validation failed.
 
-**Show progress popup** controls the temporary indicator during a review or preview. Turning it off leaves reviews enabled.
+**Show progress popup** controls the temporary indicator during a review or preview. Turning it off leaves reviews enabled. When a Director connection profile is configured, the popup includes a collapsible **Thinking** section that streams the model's reasoning output in real time while the review runs. The section appears only when the model produces reasoning content. The standard Chat Completion path (without a profile) does not support reasoning streaming, so no Thinking section appears for it.
 
 ## Time and pacing
 
@@ -218,7 +218,7 @@ Signals above their threshold increase linearly to full weight at 100%. The seve
 
 For example, suppose Attention is 80% and all other signals are below their thresholds. With default settings and no previous movement, a rating of 45 in all channels gains 0.26 points. The same scene at 85 loses 0.26 points. Check **Statistics** for fractional changes.
 
-The three equally weighted channels start from the existing rating or 65. Each channel moves by at most +8 or −5 and stays within 0–100. The dashboard rounds the total and retains fractional movements internally. **Recalculate** rates the current reply from its original baseline. A continuation replaces the previous measurement. Selecting a scored swipe restores its result without a request.
+The three equally weighted channels start from the existing rating or 65. Each channel moves by at most +8 or −5 and stays within 0–100. The dashboard rounds the total and retains fractional movements internally. **Recalculate** rates the current reply from its original baseline. A continuation replaces the previous measurement. Selecting a scored swipe restores its result without a request. Selecting an unscored swipe keeps the last committed rating, starts no request and shows no measurement breakdown for that version. For example, a rating of 66 from a baseline of 65 remains 66 on an unscored swipe; **Recalculate** still starts that version from 65. If a chat was already on an unscored swipe when updating, select a scored swipe or use **Recalculate** once to restore the reference.
 
 For example, a slide from 73 to 68 allows a response at a natural break. A recovery to 69 before that break cancels it. After production responds, another decline needs a recovery first. Scheduled commitments and scene protection still apply. The Director uses the latest completed measurement and skips the 120-minute rating check.
 
@@ -265,7 +265,7 @@ The extension does not append the private reference object to the narrator promp
 
 ### Stored data
 
-Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. The raw **Direct next turn** queue is never written to chat metadata; only the generated `narratorInstruction` is saved in turn state and `extra.noc33Instruction` for same-turn reuse and exports. Reloading clears an unconsumed raw queue. Director stores no API keys. VectFox and the NPC importer operate separately.
+Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. The raw **Direct next turn** queue is never written to chat metadata; only the generated `narratorInstruction` is saved in turn state and `extra.noc33Instruction` for same-turn reuse and exports. Live ratings also save an `extra.nocAudienceHold` plan/reply hash reference on the player message to hold the last selected measurement on unscored swipes; it adds no story text. Reloading clears an unconsumed raw queue. Director stores no API keys. VectFox and the NPC importer operate separately.
 
 Director saves the review before narration finishes. New plans can include the chat-local `mood` level from 1 to 3, so chat exports contain that diagnostic state as well. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
 

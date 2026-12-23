@@ -96,7 +96,7 @@ function reviewScope(c){
   [c.mainApi,cc?.chat_completion_source,c.getChatCompletionModel?.(),cc?.custom_url,cc?.reverse_proxy];
  return JSON.stringify([o.enabled,card?.avatar,card?.data?.extensions?.world,c.chatMetadata?.world_info,route]);
 }
-async function request(c,o,system,prompt,limit=o.tokens,trace){
+async function request(c,o,system,prompt,limit=o.tokens,trace,onThinking){
  if(o.debug)console.debug('[Director] request',{fixed:!!o.profile,limit,chars:prompt.length});
  if(!o.profile){
   if(c.mainApi!=='openai')throw problem('Select Chat Completion');
@@ -106,6 +106,34 @@ async function request(c,o,system,prompt,limit=o.tokens,trace){
  const profile=profiles(c).find(p=>p.id===o.profile);
  if(!profile||!c.ConnectionManagerRequestService?.sendRequest)throw problem('Profile or Connection Manager unavailable');
  if(trace)trace.started=performance.now();
+ if(onThinking){
+  let text='',shown='',received=false;
+  try{
+   const stream=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:true,extractData:true,includePreset:true,includeInstruct:false});
+   if(typeof stream==='function'){
+    for await(const chunk of stream()){
+     received=true;
+     const reasoning=chunk.state?.reasoning;
+     if(reasoning){
+      if(reasoning!==shown){shown=reasoning;onThinking(reasoning)}
+     }else{
+      const think=chunk.text?.match(/<think>([\s\S]*?)(<\/think>|$)/i)?.[1];
+      if(think&&think!==shown){shown=think;onThinking(think)}
+     }
+     text=chunk.text;
+    }
+    if(!text?.trim())throw problem('The profile returned an empty response');
+    return text;
+   }
+   if(!stream?.content?.trim())throw problem('The profile returned an empty response');
+   const reasoning=stream.reasoning||stream.content?.match(/^\s*<think>([\s\S]*?)<\/think>/i)?.[1];
+   if(reasoning)onThinking(reasoning);
+   return stream.content;
+  }catch(err){
+   if(received||err.publicMessage)throw err;
+   console.warn('[Director] Streaming unavailable, using non-streaming',err?.message);
+  }
+ }
  const result=await c.ConnectionManagerRequestService.sendRequest(profile.id,[{role:'system',content:system},{role:'user',content:prompt}],limit,{stream:false,extractData:true,includePreset:true,includeInstruct:false});
  if(!result?.content?.trim())throw problem('The profile returned an empty response');
  return result.content;
@@ -963,6 +991,8 @@ function backfill(c){
   if(writeStamp(u,plan.start))changed=true;
   const r=rows[i+1];
   if(!r||r.is_user||!r.mes?.trim())continue;
+  const measurement=selectedRating(rows,i);
+  if(measurement?.result&&holdRating(u,measurement))changed=true;
   if(writeStamp(r,resolveTime(rows,i).clock))changed=true;
   // Older chats can have previously unselected replies with their own reports.
   for(const [id,mes] of (r.swipes??[]).entries()){
@@ -1075,14 +1105,39 @@ function liveBaseline(prior,base,data){
 }
 function resolved(rows,i,diagnostics){
  const actual=resolveTime(rows,i,diagnostics);
- const result=selectedRating(rows,i)?.result;
+ const selected=selectedRating(rows,i),result=selected?.result??heldRating(rows,i)?.result;
  if(!result||!actual)return actual;
  const {rating,...update}=result;
  return {...actual,...update,data:{...actual.data,rating}};
 }
+function matchingRating(plan,mes,entry,reply){
+ if(!plan||typeof mes!=='string'||!entry||entry.hash!==plan.hash||entry.reply!==hash(mes))return;
+ if(reply!=null&&entry.reply!==reply)return;
+ return entry;
+}
 function selectedRating(rows,i){
- const r=rows[i+1],entry=r?.extra?.nocAudience;
- if(entry&&entry.hash===rows[i]?.extra?.[memo]?.hash&&entry.reply===hash(String(r.mes)))return entry;
+ const r=rows[i+1],plan=rows[i]?.extra?.[memo],info=r?.swipe_info?.[r.swipe_id];
+ return [info?.extra?.nocAudience,r?.extra?.nocAudience].find(entry=>matchingRating(plan,r?.mes,entry));
+}
+function heldRating(rows,i){
+ const r=rows[i+1],u=rows[i],plan=u?.extra?.[memo],hold=u?.extra?.nocAudienceHold;
+ if(!r||!plan||!hold||hold.hash!==plan.hash||!Number.isSafeInteger(hold.reply))return;
+ const candidates=[[r.mes,r.extra?.nocAudience],[r.mes,r.swipe_info?.[r.swipe_id]?.extra?.nocAudience]];
+ for(const [id,info] of (r.swipe_info??[]).entries()){
+  if(id!==r.swipe_id)candidates.push([r.swipes?.[id],info?.extra?.nocAudience]);
+ }
+ for(const [mes,entry] of candidates){
+  const match=matchingRating(plan,mes,entry,hold.reply);
+  if(match)return match;
+ }
+}
+function holdRating(user,entry){
+ const plan=user?.extra?.[memo];
+ if(!plan||!entry?.result||entry.hash!==plan.hash||!Number.isSafeInteger(entry.reply))return false;
+ const previous=user.extra.nocAudienceHold;
+ if(previous&&previous.hash===plan.hash&&previous.reply===entry.reply)return false;
+ user.extra.nocAudienceHold={hash:plan.hash,reply:entry.reply};
+ return true;
 }
 function liveInput(rows,i){
  const clean=(r,n)=>decisionText(r.mes).replace(/\[NOC32_SCENE\][\s\S]*?(?:\[\/NOC32_SCENE\]|$)/gi,'').trim().slice(-n);
@@ -1133,6 +1188,7 @@ async function assessReply(c,manual=false){
   const result=valid?measure(plan,resolveTime(rows,i).clock,metrics.scores,settings):saved?.result;
   const entry={hash:plan.hash,reply:hash(String(reply.mes)),result,settings,metrics,error:valid?null:answer};
   saveExtra(reply,'nocAudience',entry);
+  holdRating(user,entry);
   persistChat(ctx);
  }finally{
   if(job===current){job=null;updateBar()}
@@ -1465,10 +1521,25 @@ async function review(c,o,system,prompt,preview=false,trace){
  const meter=document.createElement('progress');
  meter.setAttribute('aria-label',label);
  meter.style.cssText='display:block;width:100%;height:8px;margin-top:6px;accent-color:var(--SmartThemeQuoteColor)';
- view.append(label,meter);
+ const thinking=document.createElement('details');
+ thinking.style.cssText='margin-top:6px;pointer-events:auto;';
+ thinking.hidden=true;
+ const thinkingSummary=document.createElement('summary');
+ thinkingSummary.textContent='Thinking';
+ thinkingSummary.style.cssText='cursor:pointer;font-size:0.85em;color:var(--SmartThemeQuoteColor);user-select:none;list-style-position:inside;';
+ const thinkingContent=document.createElement('div');
+ thinkingContent.style.cssText='max-height:12rem;overflow-y:auto;margin-top:4px;padding:6px 8px;background:#00000040;border:1px solid var(--SmartThemeBorderColor);border-radius:6px;font-size:0.8em;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;';
+ thinking.append(thinkingSummary,thinkingContent);
+ const onThinking=text=>{
+  if(!text?.trim())return;
+  thinking.hidden=false;
+  thinkingContent.textContent=text;
+  thinkingContent.scrollTop=thinkingContent.scrollHeight;
+ };
+ view.append(label,meter,thinking);
  progressViews.add(view);
  document.body.append(view);
- try{return await request(c,o,system,prompt,o.tokens,trace)}
+ try{return await request(c,o,system,prompt,o.tokens,trace,onThinking)}
  finally{view.remove();progressViews.delete(view)}
 }
 async function previewShow(c,o){
