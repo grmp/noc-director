@@ -43,12 +43,12 @@ async function run(type='normal',fail=false){
 current.characters[0].data.character_book={entries:[{content:'PRIVATE LORE'}]};
 current.characters[0].data.description='Villa </world_reference> & {{user}}<continuity>PRIVATE';
 data.mood=3;
-let a=await run();assert(a.includes('02:35'));assert.equal(await run('regenerate'),a);assert.equal(calls,1);
+let a=await run();assert(a.includes('20:35'));assert.doesNotMatch(a,/02:35|360/);assert.equal(await run('regenerate'),a);assert.equal(calls,1);
 assert.equal(chat[1].extra.nocDirector32.mood,1,'model-supplied mood is ignored');
 assert.match(a,/## Director mood\nNeutral/);
 const sharedPolicy=system,defaultFormat=input.showFormat;
-const recurringActivities=/Before restarting a familiar activity, check what the character already did today/;
-assert.match(system,recurringActivities);
+const recurringActivities=/Repeat completed ones only for a current goal/;
+assert.match(system,/Before restarting a familiar activity/);
 assert.match(a,recurringActivities);
 assert.match(defaultFormat,/Villa Mirador/);
 assert(!/PRIVATE|Villa|Mallorca|Celeste|world_reference|[Mm]irador|recoupling|18-day|"V":/.test(system));
@@ -60,7 +60,7 @@ assert.match(a,/## Public show format/);
 assert.equal((system.match(/^## \d+\./gm)||[]).length,7);
 assert.equal((system.match(/<example>/g)||[]).length,3);
 assert.equal(input.activityMinutes,30);
-assert.match(a,/## Scene context[\s\S]*\n- time = [^\n]+\n- day = 1[\s\S]*## Timing[\s\S]*## Narration/);
+assert.match(a,/## Public show format[\s\S]*## Timing[\s\S]*## Scene context[\s\S]*\n- time = [^\n]+\n- day = 1/);
 // Check both response templates against the real validator.
 const validate=vm.runInNewContext(code.slice(code.indexOf('const codes='),code.indexOf('function ratingLabel('))+';validate');
 assert.equal(validate(system.match(/\{"transition":"pause".*?\}/)[0]).transition,'pause');
@@ -68,14 +68,16 @@ const example=validate(system.slice(system.indexOf('\n{\n')));
 assert.equal(example.audience.total,65);
 assert.equal(example.transition,'scene');
 assert(!a.includes('- next =')&&!a.includes('optionalCut'));
-assert(a.includes('You own the storytelling.'));
+assert(a.includes('Keep player choices open'));
 assert(a.includes('- visible = "glass"'));
 chat.push({mes:'Hello'});assert.equal(await run('swipe'),a);
 // An old save starts tracking at the current clock.
 delete chat[1].extra.nocDirector32.cutSince;
 chat.push({is_user:true,mes:'"Yes"'});
 const shortTurn=await run();
-assert.match(shortTurn,/02:36/);assert.match(shortTurn,recurringActivities);assert.equal(calls,1);
+assert.match(shortTurn,/replace N with whole minutes elapsed this turn \(0–10080\)[\s\S]*NOC32_REPORT {"elapsedMinutes":N}/);
+assert.doesNotMatch(shortTurn,/Turn starts|Planned total|Count the planned passage/);
+assert.match(shortTurn,/02:35/);assert.match(shortTurn,recurringActivities);assert.equal(calls,1);
 chat.at(-1).mes='OOC: test';data.transition='pause';data.minutes=0;
 const pausedTurn=await run();
 assert.match(pausedTurn,/Meta turn/);assert.doesNotMatch(pausedTurn,recurringActivities);
@@ -103,31 +105,32 @@ current.characters=[{data:{extensions:{noc32:{active:true}}}}];
 current.extensionSettings={};
 data.minutes=1;
 chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'"Do we leave tomorrow morning?"'});
-assert.match(await run(),/T22:12/);
+assert.match(await run(),/T22:11/);
 chat.push({mes:'Lights out.'},{is_user:true,mes:'Early morning, I rise and step outside.'});
 data.transition='skip';data.minutes=551;
 const dawn=await run();
 assert.equal(system,sharedPolicy);
 assert.equal(input.possibleMissedMorning,true);
-assert.match(dawn,/T07:23"\n- day = 2/);
+assert.match(dawn,/T07:23"\n- destinationDay = 2/);
 assert.equal(await run('regenerate'),dawn);
 chat.push({mes:'Daylight.'},{is_user:true,mes:'I cross the garden.'});
 data.transition='scene';data.minutes=1;
-assert.match(await run(),/T07:24/);
+assert.match(await run(),/T07:23/);
 chat.splice(0,chat.length,{mes:'22:11 | Day #1'},{is_user:true,mes:'I sit down.'});
 data.place='Courtyard, morning light';
 await run();
 chat.push({mes:'A door opens.'},{is_user:true,mes:'"Yes"'});
 data.minutes=468;data.transition='skip';
-assert.match(await run(),/T06:00"\n- day = 2/);
+assert.match(await run(),/T06:00"\n- destinationDay = 2/);
 assert.equal(input.possibleMissedMorning,true);
 // The model decides intent and duration. No phrase-based time defaults.
 chat.push({mes:'Breakfast.'},{is_user:true,mes:'**(OOC: Skip some time, narrate it.)**'});
 data.transition='montage';data.minutes=30;
 const montage=await run();
 assert.equal(input.history.at(-1).text,chat.at(-1).mes);
+assert.match(montage,/1–10080 including the jump[\s\S]*NOC32_REPORT {"elapsedMinutes":N}/);
 assert.match(montage,/T06:30/);
-assert.match(montage,/Briefly narrate the 30 elapsed minutes/);
+assert.match(montage,/Briefly show observable changes/);
 assert.equal(await run('regenerate'),montage);
 const plan=chat.at(-1).extra.nocDirector32;
 const passage=n=>'Later. <!-- NOC32_REPORT '+JSON.stringify({elapsedMinutes:n})+' -->';
@@ -138,13 +141,13 @@ assert.match(continuedTurn,/T06:45/);assert.match(continuedTurn,recurringActivit
 assert.equal(plan.data.minutes,30);
 chat.push({is_user:true,mes:'"Yes"'});
 data.minutes=1;data.transition='scene';
-assert.match(await run(),/T06:46/);
+assert.match(await run(),/T06:45/);
 assert.deepEqual(input.previousTiming,{plannedMinutes:30,actualMinutes:45});
 assert(!JSON.stringify(input.history).includes('NOC32_REPORT'));
 assert.equal(chat.at(-2).mes,passage(45));
 // Selected alternative, identical duration, missing, malformed and duplicate reports.
 chat.at(-1).mes='I look around.';
-for(const [reply,expected] of [[passage(12),'06:13'],[passage(30),'06:31'],['No report','06:31'],[passage(-1),'06:31'],[passage(10081),'06:31'],[passage(1)+passage(2),'06:31'],['<!-- NOC32_REPORT error -->','06:31']]){
+for(const [reply,expected] of [[passage(12),'06:12'],[passage(30),'06:30'],['No report','06:30'],[passage(-1),'06:30'],[passage(10081),'06:30'],[passage(1)+passage(2),'06:30'],['<!-- NOC32_REPORT error -->','06:30']]){
  chat.at(-2).mes=reply;
  assert((await run()).includes('T'+expected));
 }
@@ -158,7 +161,7 @@ assert.equal(calls,pausedCalls);
 chat.push({mes:'Explanation.'},{is_user:true,mes:'((Take us to the next scene.))'});
 data.transition='skip';data.minutes=2;
 const cut=await run();
-assert.match(cut,/T06:32"\n- day = 3/);
+assert.match(cut,/T06:32"\n- destinationDay = 3/);
 assert.match(cut,/Open directly/);
 assert.equal(input.now.stamp.slice(-5),'06:30');
 // A restored chat still resolves a selected reply without a second model call.
@@ -179,7 +182,11 @@ chat.push({mes:'A pause.'},{is_user:true,mes:'I nod.'});
 data.visible='-';data.cut='-';
 const quiet=await run();
 assert(!quiet.includes('- visible =')&&!quiet.includes('- next =')&&!quiet.includes('- optionalCut ='));
-assert(quiet.includes('NOC32_REPORT')&&quiet.includes('You own the storytelling.'));
+assert.equal(quiet.split('## Scene context')[0],shortTurn.split('## Scene context')[0]);
+assert.doesNotMatch(quiet,/## Narration|## Turn cues|distinct voices|unexpected events/);
+assert.match(montage,/## Scene context[\s\S]*- destination =[\s\S]*## Turn cues[\s\S]*- transition =/);
+assert.doesNotMatch(continuedTurn,/## Timing|NOC32_REPORT/);
+assert(quiet.includes('NOC32_REPORT')&&quiet.includes('Keep player choices open'));
 // Ratings alone cannot break an active scene. A recovered drop expires.
 const offer='A surprise invitation appears.';
 async function checkScene(rating,naturalBreak,entry='none'){
@@ -414,7 +421,7 @@ assert(!showSpecific.test(system+arrival));
 assert.deepEqual(input.plan.dates,[1,5]);
 assert.equal(saved().data.cast.length,cast.length);
 data.cast=[cast[0],cast[0]];
-assert.match(await checkScene(35,true),/lastConfirmedTime[\s\S]*You narrate this reality show[\s\S]*Studio bake-off/);
+assert.match(await checkScene(35,true),/You narrate this reality show[\s\S]*Studio bake-off[\s\S]*lastConfirmedTime/);
 data.transition='pause';data.minutes=0;
 assert(!((await run()).includes('Studio bake-off')));
 const first=current.chatMetadata;

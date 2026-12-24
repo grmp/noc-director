@@ -210,7 +210,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.match(checked.currentPlayerAction,/10:00/);assert.match(payload.history.at(-1).text,/10:00/);
  assert.equal(last().calls,2);assert.equal(state().clock,3482);assert.equal(state().data.nextEvent.at-state().clock,13);
  assert.equal(state().clock-state().checkedAt,108);assert.equal(state().clock-state().cutSince,54);
- assert.match(chat.at(-1).extra.noc33Instruction.text,/Turn starts .*T10:00. Planned total 2/);
+ assert.match(chat.at(-1).extra.noc33Instruction.text,/NOC32_REPORT {"elapsedMinutes":N}[\s\S]*## Turn cues[\s\S]*Start at .*T10:00/);
  chat.push({mes:'OK <!-- NOC32_REPORT {"elapsedMinutes":0} -->'});assert.equal(clock().clock,3480);
  chat.at(-1).mes='OK <!-- NOC32_REPORT {"elapsedMinutes":289} -->';assert.equal(clock().clock,3482);
  chat.at(-1).mes='OK <!-- NOC32_REPORT {"elapsedMinutes":4} -->';assert.equal(clock().clock,3484);
