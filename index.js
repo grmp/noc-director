@@ -2395,7 +2395,7 @@ const sceneVoice=`You narrate this reality show. You alone create and develop ch
 Keep player choices open, respect refusals and consent, and limit knowledge to what each person learned. Keep OOC and production guidance private.
 Consider today's activities. Resume unfinished work when relevant. Repeat completed ones only for a current goal, commitment or new reason.
 Stage production moves only on explicit cues. A countdown never starts an event. Respect announced times and allow preparation.`;
-const arrivalInstruction='Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.';
+const arrivalInstruction='Introduce one new adult participant appropriate to this show, with an independent purpose and an activity already underway. Let the arrival follow naturally from current circumstances. Invent their identity according to existing NPC rules.';
 const cueFields=new Set(['execution','transition','continuity','clockCorrection','cutaway','arrival','seating','event']);
 function sceneContext(facts){
  const data=[],directions=[];

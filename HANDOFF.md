@@ -55,7 +55,7 @@ Residual conflicts with the enabled 3.2 preset rules, including the final instru
 | INC-03 | Adult Mode permits forced actions | NPC action may override player refusal despite agency safeguards. |
 | INC-04 | Second-person address during viewer-only cuts | Player presence or knowledge may be implied. |
 | INC-05 | Only speakers can change scene state | Silent actions may acquire unwanted dialogue. |
-| INC-06 | Tracker assumes the protagonist interrupts a newcomer | Arrivals or remote introductions can reverse that premise. |
+| INC-06 | Tracker assumes the protagonist interrupts a newcomer | `arrivalInstruction` gives the newcomer a purpose and ongoing activity. Remote introductions can still lack a protagonist. |
 
 The Tracker does not distinguish an introduction timestamp from the turn end. Continue extends prose without a second time report. Test both with the selected reply. The final switch review remains preset-controlled.
 

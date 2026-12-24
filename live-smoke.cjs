@@ -82,7 +82,7 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  Object.assign(plan,{event:null,admit:true});plan.data.entry='admit';
  dashboard();assert.equal(cue.hidden,true);
  plan.data.entry='override';dashboard();assert.equal(cue.hidden,false);
- assert.equal(popup.textContent,'Stage one new adult participant in a role appropriate to this show. Narrator alone invents identity and follows the existing NPC rules.');
+ assert.equal(popup.textContent,'Introduce one new adult participant appropriate to this show, with an independent purpose and an activity already underway. Let the arrival follow naturally from current circumstances. Invent their identity according to existing NPC rules.');
  chat[1].extra.nocDirector32=original;dashboard();
  const savedMood=chat[1].extra.nocDirector32.mood;
  for(const [level,label] of [[1,'Neutral'],[2,'Tense'],[3,'Chaos']]){
