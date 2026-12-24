@@ -7,7 +7,7 @@ process.chdir(__dirname);
 const code=fs.readFileSync('index.js','utf8');
 
 // Extract the request function for isolated testing.
-const requestSrc=code.match(/async function request\(c,o,system,prompt,limit=o\.tokens,trace,onThinking\)\{[\s\S]*?\n\}\n/)[0];
+const requestSrc=code.slice(code.indexOf("async function effortOverride"),code.indexOf("async function request(")).replace("await import('../../../../lib.js')","{yaml:JSON}")+code.match(/async function request\(c,o,system,prompt,limit=o\.tokens,trace,onThinking\)\{[\s\S]*?\n\}\n/)[0];
 
 // Dependencies used by request (defined directly to avoid regex extraction issues).
 const prelude=`
@@ -171,6 +171,33 @@ async function run(){
   console.log('Test 10 PASS: missing reasoningEffort (legacy) sends no override');
  }
 
+ // JSON fixtures are a YAML subset. Simulate ST's final serialization after profile resolution.
+ for(const source of ['openrouter','custom'])for(const stream of [false,true]){
+  const custom=source==='custom';
+  const params={include_body:'{"temperature":0.4,"reasoning_effort":"high","reasoning":{"enabled":false,"effort":"high","max_tokens":20,"exclude":true}}',exclude_body:'["seed","reasoning_effort","reasoning.effort"]',include_headers:'unchanged'};
+  const profile=custom?{custom_include_body:params.include_body,custom_exclude_body:params.exclude_body}:{additional_parameters:params};
+  const original=JSON.stringify(profile);
+  let body;
+  const {sandbox,c}=makeContext(async(id,messages,limit,options,override)=>{
+   body=JSON.parse(JSON.stringify({...profile,reasoning_effort:'high',...override}));
+   return {content:'OK'};
+  });
+  c.CONNECT_API_MAP.openai.source=source;
+  for(const [level,value] of Object.entries({auto:'high',min:'minimal',low:'low',medium:'medium',high:'high',max:'xhigh'})){
+   await sandbox.request(c,{profile:'p1',reasoningEffort:level},'sys','prompt',100,null,stream?()=>{}:null);
+   assert.equal(body.reasoning_effort,value);
+   assert.equal(JSON.stringify(profile),original);
+   if(level==='auto'){assert.deepEqual(body,{...profile,reasoning_effort:'high'});continue}
+   const include=JSON.parse(custom?body.custom_include_body:body.additional_parameters.include_body);
+   const fields=Object.assign({},...[include].flat());
+   assert.equal(fields.temperature,0.4);
+   assert.deepEqual(fields.reasoning,{exclude:true});
+   assert.equal(fields.reasoning_effort,custom?value:undefined);
+   const exclusions=JSON.parse(custom?body.custom_exclude_body:body.additional_parameters.exclude_body);
+   assert(exclusions.includes('seed')&&!exclusions.includes(custom?'reasoning_effort':'reasoning.effort'));
+  }
+ }
+ console.log('Profile precedence PASS: OpenRouter and Custom, all levels, both request modes');
  console.log('All thinking smoke tests passed.');
 }
 run().catch(e=>{console.error('FAIL:',e);process.exit(1)});
