@@ -4,11 +4,14 @@ const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
 let calls=0,questions=0,answer,failed=false,payload;
 const decisionBodies=[];
-let timing,revision,checked;
+let timing,revision,checked,replanFromBaseline=false;
+const timingKeys=['clockCorrection','elapsedTime','eventContinuity','instructionCompliance','duration','rest','schedule'];
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
-  payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');return JSON.stringify(payload.timingReview?revision:data);
+  payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');
+  if(payload.timingReview&&replanFromBaseline)return JSON.stringify({...revision,cast:payload.previousValidatedPlan.cast,place:payload.previousValidatedPlan.place,producer:payload.previousValidatedPlan.producer});
+  return JSON.stringify(payload.timingReview?revision:data);
  }};
 const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL,AbortSignal,DOMException,SillyTavern:{getContext:()=>ctx},console,
  fetch:async(url,opt)=>{
@@ -16,9 +19,10 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   const request=JSON.parse(opt.body),previous=typeof request.state==='string';
   assert.equal(request.model,'jev','routing, timing and comparison keep the standard model');
   const exchange=previous?JSON.parse(request.state):request.state;
-  if(request.questions.duration){
+  if(timingKeys.some(key=>request.questions[key])){
    checked=exchange;
-   assert.deepEqual(Object.keys(request.questions),['clockCorrection','elapsedTime','eventContinuity','instructionCompliance','duration','rest','schedule']);
+   const keys=Object.keys(request.questions);
+   assert(keys.length&&keys.every(key=>timingKeys.includes(key)));
    assert(!opt.body.includes('HIDDEN'));
    assert.equal(exchange.proposal.minutes,data.minutes);
    assert.equal(exchange.proposal.transition,exchange.proposal.clarify?'pause':data.transition);
@@ -46,7 +50,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   return {ok:true,json:async()=>({usage:{input_tokens:100,output_tokens:20},
    answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,directionRequests,ratingKey,filterJudgments,filterDecision,previousVerdict});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,directionRequests,ratingKey,filterJudgments,filterDecision,previousVerdict,timingReviewSpec,reportMismatchNeedsReview,actionCues,timingVersion,routesFor,routeUsage,timingDetails});})();'),env);
 const enabled={},mode={value:'active'},audienceStandard={checked:false},audienceModel={value:'audience-jev'},
  box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},audienceStandard,audienceModel]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
@@ -55,6 +59,65 @@ const routine=Object.fromEntries(Object.keys(env.filterJudgments).map(key=>[key,
 const state=()=>chat.at(-1).extra.nocDirector32;
 const last=()=>chat.at(-1).extra.nocRoutes.runs.at(-1);
 const usage=()=>env.chatUsage(env.sceneState(ctx));
+const makeTimingData=(patch={})=>({transition:'scene',minutes:1,timeRelated:false,nextEvent:null,entry:'none',intervention:'-',cut:'-',...patch});
+{
+ const ordinary=makeTimingData({minutes:20});
+ assert.equal(env.timingReviewSpec('*I smile.*',ordinary,{}),null);
+ assert.equal(env.timingReviewSpec('*I smile.*',makeTimingData({minutes:0}),{}),null);
+ assert.equal(env.timingReviewSpec('We can meet tomorrow.',makeTimingData(),{}),null);
+ assert(env.timingReviewSpec('(OOC: We can meet tomorrow.)',makeTimingData({transition:'pause',minutes:0}),{}));
+ const oldEvent={title:'Old title',stamp:null,basis:null,approximate:false};
+ assert.equal(env.timingReviewSpec('*I smile.*',makeTimingData({nextEvent:{title:'New title',stamp:null,basis:null,approximate:false}}),{previous:{nextEvent:oldEvent}}),null);
+ assert.equal(env.timingReviewSpec('*I smile.*',makeTimingData({nextEvent:{title:'Old title',stamp:null,basis:null,approximate:true}}),{previous:{nextEvent:oldEvent}}),null);
+ const changed=env.timingReviewSpec('*I smile.*',makeTimingData({nextEvent:{title:'Old title',stamp:'2025-07-13T10:00',basis:'absolute'}}),{previous:{nextEvent:{title:'Old title',stamp:'2025-07-13T09:00',basis:'absolute'}}});
+ assert.deepEqual({...changed.criteria},{eventContinuity:.7,schedule:.7});
+ const removed=env.timingReviewSpec('*I smile.*',makeTimingData({nextEvent:null}),{previous:{nextEvent:oldEvent}});
+ assert.deepEqual({...removed.criteria},{eventContinuity:.7,schedule:.7});
+ for(const text of ['Skip 20 min.','Springe 20 Min.']){
+  const abbreviated=env.timingReviewSpec(text,makeTimingData({transition:'skip',minutes:20}),{});
+  assert.equal(abbreviated.criteria.duration,.7,text);
+ }
+ const vague=env.timingReviewSpec('I sleep for a while.',makeTimingData({transition:'skip',minutes:20}),{});
+ assert.equal(vague.criteria.duration,.3);assert.equal(vague.criteria.rest,.3);
+ const explicit=env.timingReviewSpec('I swim for twenty minutes.',makeTimingData({minutes:20}),{});
+ assert.equal(explicit.criteria.duration,.7);assert.equal(explicit.criteria.clockCorrection,undefined);
+ const jump=env.timingReviewSpec('We both sleep.',makeTimingData({transition:'skip',minutes:454}),{});
+ assert.equal(jump.criteria.duration,.3);assert.equal(jump.criteria.rest,.3);assert.equal(jump.criteria.schedule,.3);assert.equal(jump.criteria.instructionCompliance,.7);
+ const bindingJump=env.timingReviewSpec('We both sleep.',makeTimingData({transition:'skip',minutes:454,nextEvent:{title:'Game',stamp:'2025-07-13T04:20',basis:'absolute'}}),{});
+ assert.equal(bindingJump.criteria.schedule,.7);
+ const correction=env.timingReviewSpec('(OOC: Set the clock to 10:00)',makeTimingData({transition:'pause',minutes:0}),{});
+ assert.deepEqual({...correction.criteria},{clockCorrection:.7,instructionCompliance:.7,elapsedTime:.7,eventContinuity:.7});
+ const indirect=env.timingReviewSpec('((It should be around ten by now.))',makeTimingData({transition:'pause',minutes:0}),{});
+ assert.deepEqual(Object.keys(indirect.criteria).sort(),['clockCorrection','instructionCompliance']);
+ assert.equal(env.timingReviewSpec('(OOC: What are the rules?)',makeTimingData({transition:'pause',minutes:0,nextEvent:{title:'Relay',stamp:'2025-07-14T05:30',basis:'absolute'}}),{previous:{nextEvent:{title:'Relay',stamp:'2025-07-14T05:28',basis:'relative'}}}),null);
+ const plan={start:100,clock:101};
+ const report=(minutes,transition='scene')=>({reported:minutes,clock:100+minutes,data:{transition},correction:null});
+ assert.equal(env.reportMismatchNeedsReview(report(1),plan),false);
+ assert.equal(env.reportMismatchNeedsReview(report(2),plan),false);
+ assert.equal(env.reportMismatchNeedsReview(report(4),plan),false);
+ assert.equal(env.reportMismatchNeedsReview(report(5),plan),true);
+ assert.equal(env.reportMismatchNeedsReview(report(6),plan),true);
+ assert.equal(env.reportMismatchNeedsReview(report(0),plan),false);
+ assert.equal(env.reportMismatchNeedsReview(report(0),{start:100,clock:220}),false);
+ assert.equal(env.reportMismatchNeedsReview(report(6,'skip'),plan),true);
+ assert.equal(env.reportMismatchNeedsReview({...report(2),invalidReport:true},plan),true);
+ const prior={data:{cast:[],transition:'scene',naturalBreak:false,protect:false},showKey:1,reported:2,clock:102,start:100,review:102,checkedAt:102,cutSince:102,skips:0,admit:false,event:null,declineFrom:null};
+ assert.equal(env.requiredReview(prior,plan,102,102,{interval:'auto',skip:2,history:10,npcs:30,liveAudience:true},false,false,false,true,{key:1},[{mes:'reply'},{is_user:true,mes:'"Yes"'}]),'');
+}
+{
+ const legacy={version:7,skip:false,baseline:true,calls:1,input:100,output:50,answer:'Legacy',reason:'Legacy route',jev:{sent:true,input:10,output:5,ms:2},timing:{sent:true,status:'Passed',answer:'Legacy timing',ms:3,input:20,output:6}};
+ const user={extra:{nocRoutes:{hash:'legacy',runs:[legacy]}}};
+ assert.equal(env.routesFor(user,'legacy').length,1);
+ assert.equal(env.timingDetails(legacy.timing),'legacy timing');
+ assert.match(env.routeUsage([legacy]),/Decision model · 2 requests/);
+ const legacyLog=env.decisionEntries({rows:[{is_user:true,mes:'old',extra:user.extra}],fp:['legacy'],turn:1})[0].body;
+ assert.match(legacyLog,/legacy timing/);assert(!legacyLog.includes('undefined'));
+ const current={...legacy,timing:{...legacy.timing,version:8,trigger:'Test',thresholds:{duration:.3}}};
+ user.extra.nocRoutes.runs.push(current);
+ assert.equal(env.routesFor(user,'legacy').length,2);
+ assert.equal(env.routesFor(user,'legacy')[0],legacy);
+ assert.match(env.timingDetails(current.timing),/timing v8 · Test · duration < 30%/);
+}
 async function run(type='normal'){
  const copy=structuredClone(chat);let aborted=false;
  await env.nocDirector32(copy,10000,()=>aborted=true,type);assert(!aborted);
@@ -145,7 +208,61 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
  reset();
  const pass={clockCorrection:.95,elapsedTime:.91,eventContinuity:.96,instructionCompliance:.9,duration:.95,rest:.92,schedule:.9};
- timing={...pass,rest:.21,schedule:.58};
+ // A format change must not reintroduce the previous format's public event.
+ reset();timing=pass;state().showKey++;state().data.nextEvent={title:'OLD_FORMAT_EVENT',stamp:'2025-07-13T09:00',basis:'absolute'};
+ Object.assign(data,{transition:'scene',minutes:1,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+ await next(routine,'*I smile.*','Still here.');
+ assert.equal(last().calls,1);assert.equal(last().timing,undefined);
+ reset();timing=pass;state().showKey++;state().data.nextEvent={title:'OLD_FORMAT_EVENT',stamp:'2025-07-13T09:00',basis:'absolute'};
+ Object.assign(data,{transition:'pause',minutes:0,nextEvent:null,timeRelated:true,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+ await next(routine,'(OOC: What time is it?)','Still here.');
+ assert(!state());assert(last().timing.sent);
+ assert.equal(checked.priorScene.publicCommitment,undefined);assert.equal(checked.proposal.nextEvent,undefined);
+ assert(!JSON.stringify(checked).includes('OLD_FORMAT_EVENT'));
+ for(const minutes of [0,20]){
+  reset();timing=pass;
+  Object.assign(data,{transition:'scene',minutes,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+  await next({...routine,commitment:.91},'*I smile.*','Still here.');
+  assert.equal(last().calls,1);assert.equal(last().timing,undefined);
+ }
+ reset();timing=pass;
+ Object.assign(data,{transition:'scene',minutes:1,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+ await next(routine,'"Yes"','Still here. <!-- NOC32_REPORT {"elapsedMinutes":2} -->');
+ assert.equal(state().fast,true);assert.equal(last().calls,0);assert.equal(last().timing,undefined);
+ reset();timing=pass;
+ Object.assign(data,{transition:'scene',minutes:1,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+ await next(routine,'"Yes"','Still here. <!-- NOC32_REPORT {"elapsedMinutes":6} -->');
+ assert.equal(state().fast,false);assert.equal(last().calls,1);assert(!last().jev.sent);assert(last().timing.sent);
+ for(const [nextEvent,previousEvent] of [
+  [{title:'New title',stamp:null,basis:null,approximate:false},{title:'Old title',stamp:null,basis:null,approximate:false}],
+  [{title:'Old title',stamp:'2025-07-13T09:00',basis:'absolute',approximate:true},{title:'Old title',stamp:'2025-07-13T09:00',basis:'absolute',approximate:false}]
+ ]){
+  reset();timing=pass;state().data.nextEvent=previousEvent;
+  Object.assign(data,{transition:'scene',minutes:1,nextEvent,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+  await next({...routine,commitment:.91},'*I smile.*','Still here.');
+  assert.equal(last().calls,1);assert.equal(last().timing,undefined);
+ }
+ reset();timing=pass;state().data.nextEvent={title:'Old title',stamp:'2025-07-13T09:00',basis:'absolute'};
+ Object.assign(data,{transition:'scene',minutes:1,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+ await next({...routine,commitment:.91},'*I smile.*','Still here.');
+ assert.equal(last().calls,1);assert(last().timing.sent);
+ assert.deepEqual([...last().timing.criteria].sort(),['eventContinuity','schedule']);
+ for(const [score,expectedCalls] of [[.5,1],[.2,2]]){
+  reset();timing={...pass,duration:.5,rest:score,schedule:.5};state().data.nextEvent=null;
+  Object.assign(data,{transition:'skip',minutes:454,nextEvent:null,timeRelated:false,clockCorrection:null,entry:'none',intervention:'-',cut:'-',majorResolution:false,naturalBreak:false,protect:false});
+  revision={...data,minutes:650,place:'Changed',producer:'Changed',cast:[{name:'Changed',status:'PRIVATE'}]};
+  replanFromBaseline=score===.2;
+  await next({...routine,timeJump:.99},'We both sleep.','Lights out. <!-- HIDDEN -->');
+  assert.equal(last().calls,expectedCalls);
+  if(score===.2){
+   assert.equal(payload.previousValidatedPlan.place,'bar');
+   assert.equal(state().data.place,'bar');assert.equal(state().data.producer,'PRIVATE');
+   assert.equal(state().data.cast.length,1);assert.equal(state().data.cast[0].name,'Sam');
+   assert(!decisionBodies.some(body=>body.includes('previousValidatedPlan')));
+   replanFromBaseline=false;
+  }
+ }
+ reset();timing={...pass,rest:.21,schedule:.58};
  // 20:36 to 04:10 with an unsupported night challenge.
  Object.assign(data,{transition:'skip',minutes:454,nextEvent:{title:'Game',stamp:'2025-07-13T04:20'}});
  revision={...data,minutes:650,nextEvent:{title:'Game',stamp:'2025-07-13T10:30'}};
@@ -156,6 +273,9 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(state().data.nextEvent.stamp,revision.nextEvent.stamp);
  assert.match(usage(),/2 vs 1.*1 added/);assert.match(usage(),/Decision model · 2 requests/);
  assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Timing check · Reconsider/);
+ const skipLog=env.decisionEntries(env.sceneState(ctx))[0].body;
+ assert.match(skipLog,/timing v8/);assert.match(skipLog,/Director replan · decision/);
+ assert.match(skipLog,/rest < 30%/);assert.match(skipLog,/schedule < 70%/);
  const counts=[calls,questions];await run('regenerate');assert.deepEqual([calls,questions],counts);
  reset();timing=pass;delete data.nextEvent;
  await next({...routine,timeJump:1},'I set my alarm for 04:10 and sleep until it rings.');
@@ -213,6 +333,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  await next(routine,'x'.repeat(2700)+' (OOC: Correct time. It is more like 10:00) '+'y'.repeat(2700),'Still here.');
  assert.match(checked.currentPlayerAction,/10:00/);assert.match(payload.history.at(-1).text,/10:00/);
  assert.equal(last().calls,2);assert.equal(state().clock,3482);assert.equal(state().data.nextEvent.at-state().clock,13);
+ assert.match(log(),/Director replan · local · Literal clock mismatch/);
  assert.equal(state().clock-state().checkedAt,108);assert.equal(state().clock-state().cutSince,54);
  assert.match(chat.at(-1).extra.noc33Instruction.text,/NOC32_REPORT {"elapsedMinutes":N}[\s\S]*## Turn cues[\s\S]*Start at .*T10:00/);
  chat.push({mes:'OK <!-- NOC32_REPORT {"elapsedMinutes":0} -->'});assert.equal(clock().clock,3480);
@@ -224,9 +345,9 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  morning();timing='offline';
  await next(routine,'[OOC: Stelle die Uhr auf 10:00]','Still here.');
  assert.equal(state().clock,3480);assert.match(last().timing.status,/Unavailable/);
- morning();delete data.clockCorrection;data.transition='pause';
+ morning();delete data.clockCorrection;data.transition='pause';timing={clockCorrection:.95,instructionCompliance:.95};
  await next(routine,'(OOC: What time is it?)','Still here.');
- assert(!state());assert.equal(last().calls,1);assert(last().timing.sent);assert.equal(clock().clock,3193);
+ assert(!state());assert.equal(last().calls,1);assert(last().timing.sent);assert.equal(last().timing.status,'Passed');assert.equal(clock().clock,3193);
  morning();revision={...data};
  await next(routine,'(OOC: Set the clock to 10:00 or 11:00)','Still here.');
  assert(!state());assert.equal(clock().clock,3193);assert.match(log(),/clarification/);

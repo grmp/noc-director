@@ -412,6 +412,7 @@ const previousCriteria={
  }
 };
 const filterVersion=7;
+const timingVersion=8;
 const answerYes=.7,answerNo=.3;
 const filterJudgments={
  routine:['One-minute continuation','Can the exchange happen within an ordinary minute?',
@@ -517,21 +518,103 @@ const timingQuestions={
   criteria:{true:'No scheduling conflict, or the timing allows realistic preparation and attendance given established exceptions.',
    false:'An unsupported night event, impossible turnaround, or ignored announced start conflicts with the scene.'}}
 };
-async function checkTiming(session,rows,prior,base,data,route){
+// Select checks from independent action evidence; cues never change the clock.
+function actionCues(action){
+ const text=decisionText(action),command=clockCommands(action).length>0;
+ const sleep=/\b(?:sleep|sleeping|nap|bed|bedtime|wake|wakes|waking|awake|schlaf|schläft|schlafen|aufwach|aufgewacht|bett)\b/i.test(text);
+ const duration=/\b(?:\d+\s*)?(?:minutes?|hours?|days?|weeks?|minuten?|stunden?|tage?n?)\b/i.test(text)||
+  /\b\d+\s*(?:mins?|hrs?|h|std)\.?(?=\W|$)/i.test(text);
+ const explicit=duration||/\b(?:after|before|until|by now)\b/i.test(text);
+ const clockAction=command||/\b(?:\d{1,2}:\d{2}|clock|uhr(?:zeit)?|zeit(?:punkt|korrektur)?|by now)\b/i.test(text)||(/\btime\b/i.test(text)&&text.includes('?'));
+ const actionTiming=duration||sleep||clockAction||/\b(?:skip|montage|fast[- ]forward|time skip|zeitsprung|vorspulen)\b/i.test(text);
+ return {timing:needsOocTiming(action,{})||sleep,action:actionTiming,
+  clock:command||/\b(?:\d{1,2}:\d{2}|clock|time|uhr(?:zeit)?|zeit(?:punkt|korrektur)?|by now)\b/i.test(text),
+  duration,explicit,sleep,
+  schedule:/\b(?:schedule|deadline|appointment|commitment|ceremony|event|meeting|termin|verabredung|verpflichtung|zeremonie)\b/i.test(text)};
+}
+// Merge applicable contexts, keeping the strictest threshold for each criterion.
+function timingReviewSpec(action,data={}, {prior,plan,base=0,gap=false,route,previous}={}){
+ const cues=actionCues(action),criteria={},reasons=[];
+ const add=(reason,entries)=>{
+  const keys=Object.keys(entries);
+  if(!keys.length)return;
+  if(!reasons.includes(reason))reasons.push(reason);
+  for(const key of keys)criteria[key]=Math.max(criteria[key]??0,entries[key]);
+ };
+ const ooc=oocMarker.test(action),jump=['skip','montage'].includes(data.transition),
+  correction=!!data.correction,clarify=!!data.clarify,
+  proposalTime=!!data.timeRelated||correction||clarify||jump,
+  oldEvent=previous?.nextEvent,event=data.nextEvent,
+  eventRemoved=!!oldEvent&&!event&&data.transition!=='pause',
+  eventTimeChanged=eventRemoved||(!!event&&((event.stamp??null)!==(oldEvent?.stamp??null)||(event.basis??null)!==(oldEvent?.basis??null))),
+  reportedHint=!!prior&&prior.reported!=null&&prior.clock!==plan?.clock&&reportMismatchNeedsReview(prior,plan),
+  routeHint=route?.jev?.scores?.timeJump>answerNo,
+  commitment=!!(previous?.nextEvent||event),
+  durationThreshold=(cues.duration||cues.explicit)?answerYes:answerNo,
+  restThreshold=(cues.clock||cues.explicit)?answerYes:answerNo,
+  correctionCommand=clockCommands(action).length>0,
+  scheduleContext=cues.schedule||eventTimeChanged,
+  timeContext=ooc?(cues.timing||proposalTime):true;
+ if(ooc&&timeContext){
+  add('Time-related OOC',{clockCorrection:answerYes,instructionCompliance:answerYes});
+  if(correctionCommand||correction||clarify)add('Clock correction',{elapsedTime:answerYes,eventContinuity:answerYes});
+  if(jump||cues.duration)add('Temporal duration',{duration:durationThreshold});
+  if(cues.sleep||gap)add('Sleep context',{rest:restThreshold});
+  if(jump||scheduleContext)add('Schedule context',{schedule:(commitment||scheduleContext)?answerYes:answerNo,...((commitment||eventTimeChanged)?{eventContinuity:answerYes}:{})});
+ }else if(!ooc){
+  if(correctionCommand||correction||clarify){
+   add('Clock correction',{clockCorrection:answerYes,elapsedTime:answerYes,eventContinuity:answerYes,instructionCompliance:answerYes});
+  }else if(cues.action||data.timeRelated){
+   add('Time-related action',{instructionCompliance:answerYes,...(cues.clock?{clockCorrection:answerYes}:{})});
+   if(cues.duration)add('Temporal duration',{duration:durationThreshold});
+   if(cues.sleep)add('Sleep context',{rest:restThreshold});
+   if(scheduleContext)add('Schedule context',{schedule:answerYes});
+  }
+  if(jump){
+   add('Time jump',{instructionCompliance:answerYes,duration:durationThreshold});
+   if(cues.sleep||gap)add('Sleep context',{rest:restThreshold});
+   if(jump||scheduleContext)add('Schedule context',{schedule:(commitment||scheduleContext)?answerYes:answerNo,...((commitment||eventTimeChanged)?{eventContinuity:answerYes}:{})});
+  }
+  if(gap||reportedHint||routeHint){
+   add('Possible missed time',{instructionCompliance:answerYes,duration:answerNo});
+   if(cues.sleep||gap)add('Sleep context',{rest:answerNo});
+   add('Schedule context',{schedule:commitment?answerYes:answerNo,...(commitment?{eventContinuity:answerYes}:{})});
+  }
+ }
+ if(timeContext&&eventTimeChanged)add('Event timing changed',{eventContinuity:answerYes,schedule:answerYes});
+ if(timeContext&&!Object.keys(criteria).length){
+  const production=!!(data.entry==='admit'||data.entry==='override'||(data.intervention&&data.intervention!=='-')||(data.cut&&data.cut!=='-'));
+  if(production)add('Production timing',{duration:answerNo,schedule:commitment?answerYes:answerNo});
+ }
+ return Object.keys(criteria).length?{version:timingVersion,reasons,criteria}:null;
+}
+async function checkTiming(session,rows,prior,base,data,route,spec){
+ if(!spec)return;
  const state=filterState(rows,prior,base);
  state.scope='Assess proposed timing against the exchange. The starting clock already includes the latest narration. The show day changes at 06:00 local.';
  state.proposal=timingProposal(data,base);
  if(data.transition==='pause')state.proposal.nextEvent=state.priorScene.publicCommitment;
- const check=route.timing={};
- check.answer=await decisionRequest(session.connection,state,timingQuestions,check);
- const keys=Object.keys(timingQuestions);
+ const keys=Object.keys(timingQuestions).filter(key=>spec.criteria[key]!=null);
+ const questions=Object.fromEntries(keys.map(key=>[key,timingQuestions[key]]));
+ const check=route.timing={version:spec.version,trigger:spec.reasons.join(', '),criteria:keys,thresholds:{...spec.criteria},flagged:[]};
+ check.answer=await decisionRequest(session.connection,state,questions,check);
  if(keys.some(k=>!Number.isFinite(check.scores?.[k]))){
   check.status='Unavailable · using Director plan';
   return;
  }
- const flagged=keys.filter(k=>check.scores[k]<answerYes);
+ const flagged=keys.filter(k=>check.scores[k]<check.thresholds[k]);
+ check.flagged=flagged;
  check.status=flagged.length?'Reconsider · '+flagged.join(', '):'Passed';
  if(flagged.length)return {flagged,discarded:state.proposal};
+}
+// Reports are authoritative. Invalid reports, correction/jump mismatches and material
+// uncounted positive ordinary time require review; ordinary shortening alone does not.
+function reportMismatchNeedsReview(prior,plan){
+ if(prior?.invalidReport)return true;
+ if(prior?.reported==null||!plan||prior.clock===plan.clock)return false;
+ if(prior.correction||plan.correction||(prior.data?.transition&&prior.data.transition!=='scene'))return true;
+ const planned=plan.clock-plan.start;
+ return Number.isSafeInteger(planned)&&prior.reported-planned>3;
 }
 function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,format,rows,direction=''){
  if(oocMarker.test(rows?.at(-1)?.mes||''))return 'Explicit OOC direction';
@@ -540,7 +623,7 @@ function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,
  if(o.interval!=='auto')return 'Every turn selected';
  if(!prior||!Array.isArray(prior.data.cast)||prior.showKey!==format.key)return 'Initial or changed show or cast';
  if(retrying||!adjacent)return 'Review recovery or missing turn';
- if(prior.invalidReport||prior.reported!=null&&prior.clock!==plan.clock)return 'Timing correction or invalid report';
+ if(reportMismatchNeedsReview(prior,plan))return 'Timing correction or invalid report';
  if(gap||time(base+1).day!==time(base).day)return 'Overnight or show day change';
  if(!o.liveAudience&&base+1-(prior.checkedAt??base)>=120)return 'Rating check due';
  if(base+1-prior.review>=o.npcs)return 'Offscreen activity check due';
@@ -627,6 +710,12 @@ function traceTurn(c,user,type,called){
  if(called)Object.assign(activeTrace,{called,type:type||'normal'});
  return activeTrace;
 }
+function thresholdText(thresholds){
+ return Object.entries(thresholds??{}).map(([key,value])=>key+' < '+Math.round(value*100)+'%').join(', ');
+}
+function timingDetails(timing){
+ return [timing.version?'timing v'+timing.version:'legacy timing',timing.trigger,thresholdText(timing.thresholds)].filter(Boolean).join(' · ');
+}
 function renderInspector(bar){
  if(!config(SillyTavern.getContext()).inspector)return;
  let pane=bar.querySelector('#noc-inspector');
@@ -656,7 +745,8 @@ function renderInspector(bar){
   ];
   if(t.decision)result.push([t.route?'Active filter':'Decision observer',t.decision]);
   if(t.route)result.push(['Routing',t.route.reason]);
-  if(t.route?.timing)result.push(['Timing check',t.route.timing.answer]);
+  if(t.route?.timing)result.push(['Timing check',(t.route.timing.answer||'Unverified')+' · '+timingDetails(t.route.timing)]);
+  if(t.route?.replan)result.push(['Director replan',t.route.replan.source+' · '+t.route.replan.reason]);
   summary.textContent=result.map(([k,v])=>k+' · '+(v||'Unverified')).join('\n');
   if(t.before&&t.after)summary.textContent+='\n\n'+['Time','Location','Nearby','Rating'].map((k,i)=>k+' · '+(t.before[i]??'—')+' → '+(t.after[i]??'—')).join('\n');
  }
@@ -915,7 +1005,8 @@ function decisionEntries({rows,fp,turn}){
      lines.push('Decision model probabilities · '+scores.join(' · '));
      lines.push('Decision model latency · '+r.jev.ms+' ms'+(r.jev.model?' · '+r.jev.model:''));
     }
-    if(r.timing)lines.push('Timing check · '+r.timing.status+' · '+r.timing.answer+' · '+r.timing.ms+' ms');
+    if(r.timing)lines.push('Timing check · '+r.timing.status+' · '+r.timing.answer+' · '+r.timing.ms+' ms · '+timingDetails(r.timing));
+    if(r.replan)lines.push('Director replan · '+r.replan.source+' · '+r.replan.reason+' · flagged '+(r.replan.flagged?.join(', ')||'none')+(r.timing?'':' · '+thresholdText(r.replan.thresholds)));
     if(r.decisive&&Number.isFinite(r.jev?.scores?.[r.decisive]))lines.push('Decisive assessment · '+r.decisive+' '+r.jev.scores[r.decisive]);
     if(Number.isFinite(r.directorMs))lines.push('Director latency · '+r.directorMs+' ms');
     lines.push((r.skip?'Reuse':r.calls?'Full review':'No dispatch')+' · '+r.reason);
@@ -1871,8 +1962,13 @@ plausible waking moment based on bedtime, fatigue, routine, alarms and actual
 obligations. Allow early waking for a reason. The show day boundary is bookkeeping.
 Match daylight, other residents' routines and completed activities to local time.
 If timingReview is supplied, independently reconsider its flagged aspects of the
-discarded proposal from the original now. Return one complete consistent plan,
-including offscreen changes and schedule. Preserve supported exceptions.
+discarded proposal from the original now. previousValidatedPlan is the complete
+first validated proposal and the baseline data for this replan. Reconcile affected
+commitments, offscreen activity and production decisions with the corrected timeline.
+Preserve every unaffected validated decision and supported exception from that plan.
+Do not introduce unrelated production changes, new dramatic impulses or additional
+narrative direction solely because of the timing review. Return one complete,
+internally consistent plan.
 
 ### Transition examples
 <examples>
@@ -2205,10 +2301,13 @@ function correctedEvent(previous,proposal,basis,base,start,only){
 }
 // Cross-check literal targets only. Leave dialogue, questions, travel and ambiguous
 // date language to semantic review. A mismatch never sets the clock by itself.
-function clockConflict(action,data,base){
+function clockCommands(action){
  const blocks=action.match(/(?:\bOOC\s*[:,-]?|\(\()[^\])\n]*/gi)||[];
- const commands=blocks.filter(b=>!/[?]|\b(?:never|not|nicht|don't|don’t)\b/i.test(b)&&
+ return blocks.filter(b=>!/[?]|\b(?:never|not|nicht|don't|don’t)\b/i.test(b)&&
   /\b(?:correct (?:the )?(?:time|clock)|(?:time|clock) correction|(?:set|fix|adjust) (?:the )?(?:current |game |in-game )?(?:time|clock)|(?:uhr(?:zeit)?|zeit) (?:korrigieren|auf|berichtigen)|(?:korrigiere|stelle|setze) (?:die )?(?:uhr(?:zeit)?|zeit))\b/i.test(b));
+}
+function clockConflict(action,data,base){
+ const commands=clockCommands(action);
  if(!commands.length)return false;
  const text=commands.join(' ');
  const literals=[...text.matchAll(/\b(\d{1,2}):(\d\d)\b(?:\s*([ap])\.?m\b)?/gi)];
@@ -2631,10 +2730,12 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   const s=String(u.mes||'').trim();
   
   const gap=possibleMorning(base,s,prior?.reported==null?prior:null);
+  const priorPlan=rows[at]?.extra?.[memo];
   const requestKey=ratingKey(ctx),manual=ratingRequests.has(requestKey);
   const direction=directionRequests.get(requestKey)||'';
   const directionUnchanged=()=>direction===(directionRequests.get(requestKey)||'');
-  const legacyLight=!direction&&!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&prior.reported==null&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
+  const reportReuse=prior?.reported==null||(prior?.data?.transition==='scene'&&!prior?.correction&&!reportMismatchNeedsReview(prior,priorPlan));
+  const legacyLight=!direction&&!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&reportReuse&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
   let light=!!legacyLight,state,prompt,previous;
   const session=observer;
   const active=o.decisionActive&&!!trace,live=o.liveAudience&&!!trace;
@@ -2645,7 +2746,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     JSON.stringify(config(current))===JSON.stringify(o);
   };
   if(active){
-   const required=requiredReview(prior,rows[at]?.extra?.[memo],base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows,direction);
+   const required=requiredReview(prior,priorPlan,base,cutSince,o,manual,gap,retry.has(u),idx===at+2,format,rows,direction);
    if(!required)mark('Checking continuity…');
    route=await filterDecision(session,rows,light,required,{prior,base,accountInterval});
    if(!stillActive()){
@@ -2707,28 +2808,31 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     return validate(raw,previous?.cast,base,previous?.nextEvent,direction);
    }
    let data=await getPlan(prompt);
-   const event=data.nextEvent,oldEvent=previous?.nextEvent;
-   const scheduleChanged=event&&(event.basis!==oldEvent?.basis||event.stamp!==oldEvent?.stamp||event.title!==oldEvent?.title||event.approximate!==oldEvent?.approximate);
-   const revisedJump=prior?.reported!=null&&prior.clock!==rows[at].extra[memo].clock&&
-    (prior.data.transition!=='scene'||prior.reported>3);
+   const firstPlan=data;
+   const timingSpec=timingReviewSpec(s,data,{prior,plan:priorPlan,base,gap,route,previous});
    let timingReview;
-   const needsTiming=oocMarker.test(s)?needsOocTiming(s,data):
-    data.timeRelated||data.correction||data.minutes===0||data.transition!=='scene'||data.minutes>3||
-    gap||revisedJump||route?.jev.scores?.timeJump>answerNo||scheduleChanged;
-   if(active&&!route.fallback&&needsTiming){
+   if(active&&!route.fallback&&timingSpec){
     mark('Checking timing…');
-    timingReview=await checkTiming(session,rows,prior,base,data,route);
+    const timingPrior=prior&&previous?{...prior,data:previous}:prior;
+    timingReview=await checkTiming(session,rows,timingPrior,base,data,route,timingSpec);
     if(!stillActive())throw new DOMException('Turn changed','AbortError');
    }
    let conflict=clockConflict(s,data,base);
-   if(!data.clarify&&conflict){
+   const localConflict=!data.clarify&&conflict;
+   if(localConflict){
     timingReview??={flagged:[],discarded:timingProposal(data,base)};
     if(!timingReview.flagged.includes('clockCorrection'))timingReview.flagged.push('clockCorrection');
     if(route?.timing)route.timing.status='Reconsider · literal clock mismatch';
    }
    if(timingReview){
+    if(route){
+     const decisionFlags=route.timing?.flagged??[];
+     const source=localConflict?(decisionFlags.length?'decision+local':'local'):'decision';
+     route.replan={source,reason:localConflict?(decisionFlags.length?'Decision timing and literal clock mismatch':'Literal clock mismatch'):(route.timing?.trigger||'Decision timing'),
+      flagged:[...timingReview.flagged],thresholds:{...(route.timing?.thresholds??{}),...(localConflict?{clockCorrection:answerYes}:{})}};
+    }
     mark('Reviewing…');
-    data=await getPlan(encode({...JSON.parse(prompt),timingReview}),true);
+    data=await getPlan(encode({...JSON.parse(prompt),timingReview,previousValidatedPlan:firstPlan}),true);
     conflict=clockConflict(s,data,base);
    }
    if(trace)trace.validation='Passed · '+data.transition+(route?.timing?' · Timing check · '+route.timing.status:'');

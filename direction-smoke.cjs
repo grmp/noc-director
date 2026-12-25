@@ -74,6 +74,13 @@ async function run(type='normal',fail=false){
  assert.equal(plan().data.narratorInstruction,'-');
  assert(!short.includes('## Player-approved direction'));assert(!short.includes(generated));
  assert.equal(chat[3].extra.nocDirector32.data.narratorInstruction,generated);
+ // Valid reports do not disable ordinary reuse; only material timing gaps force a review.
+ for(const [minutes,expectedCalls,fast] of [[1,1,true],[2,1,true],[6,2,false]]){
+  reset();await run();
+  chat.push({mes:'Still here. <!-- NOC32_REPORT {"elapsedMinutes":'+minutes+'} -->'},{is_user:true,mes:'"Yes"'});
+  await run();
+  assert.equal(calls,expectedCalls,'report '+minutes);assert.equal(plan().fast,fast,'report '+minutes);
+ }
  // A newly queued value survives a cached regeneration for a later new turn.
  queue(raw);const beforeCached=calls;
  const cachedShort=await run('regenerate');
