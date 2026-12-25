@@ -13,6 +13,8 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.25.0** — Replace the extension folder and reload SillyTavern. Keep the existing preset, cards and saves. The narrator now receives the simulated world state automatically. This increases narrator input tokens, especially with a large cast. The narrator provider and the saved **Last Director instruction** can now see offscreen secrets.
+
 **Upgrading to 3.24.0** — Replace `index.js` and `manifest.json` together and reload SillyTavern. No card, preset or save conversion is required. Active timing checks now use situational criteria and report-aware reuse. Existing Decision Log entries remain readable as legacy timing; scores from different timing versions are not directly comparable. Playtest the new subjective 30% thresholds before relying on them for critical timing decisions.
 
 **Upgrading to 3.22.0** — Replace `index.js`, `style.css` and `manifest.json` together and reload SillyTavern. No card, preset or save conversion is required. Reloading clears a queued **Direct next turn** direction; instructions already generated and saved for a turn remain available for same-turn regeneration, swipes and Continue.
@@ -113,6 +115,12 @@ Except for per-chat Decision activation, **Dynamics**, **Current chat** and the 
 - **NPC activity (game minutes)** guides background activity, with a default of 30 minutes. Ratings follow a separate schedule. No background timer runs.
 - By default, play continues after a review error. You can choose to stop generation instead. Notifications default to errors only. Debug mode logs technical metadata to the browser console.
 - **Run Simulation · Preview** sends one model request and may incur provider charges. It leaves the clock and arrivals unchanged. **Show Current State** reads local data. Both views can reveal spoilers.
+
+## Narrator knowledge
+
+After a new story turn, open **Last Director instruction → Narrator-only world state** to inspect the JSON (spoilers). It includes all tracked people, their locations and aims where known, offscreen outcomes, witnesses, unresolved events, recent developments and commitments. Short turns and Continue reuse the previous review. A `lastKnown` entry may be outdated. The scene context identifies who is present.
+
+If two residents argued privately in the kitchen, they may still be tense at dinner. A third resident may notice tension but needs a source to know what they argued about. The narrator applies this distinction through instructions, so mistakes remain possible. The extension keeps audience scores, production deliberations and the raw card and lore reference object outside this block.
 
 ## Checking a turn
 
