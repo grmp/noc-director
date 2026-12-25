@@ -807,7 +807,7 @@ function sceneState(c){
  if(state&&source.recovered)state.clock=source.clock;
  const turn=rows.reduce((n,r)=>n+Number(!!r.is_user),0);
  const live=reviewStatus.get(user);
- let status='Opening';
+ let status='Opening',simulation='';
  if(user){
   if(live?.hash===fp[idx])status=live.label;
   else if(i===idx)status=current?.mode||(state.fast?'Short turn':'Reviewed');
@@ -816,9 +816,12 @@ function sceneState(c){
   if(i===idx&&state?.invalidReport)status+=' · Invalid report';
   else if(i===idx&&rows[i+1]&&!state.fast&&['skip','montage'].includes(state.data.transition)&&state.reported==null)status+=' · Plan only';
   if(i!==idx)status+=state?' · Previous state':' · Opening values';
-  const tag=live?.hash===fp[idx]?(live.label==='Reviewing…'?'(Director)':'(Decision)')
-   :current?(/^Reviewed/.test(current.mode)?'(Director)':'(Decision)')
-   :state?(state.fast?'(Decision)':'(Director)'):'';
+  if(live?.hash===fp[idx]){
+   simulation=live.label==='Checking continuity…'?'': ['Reviewing…','Checking timing…'].includes(live.label)?'running':'failed';
+  }else if(current?.mode?.includes('Fallback'))simulation='failed';
+  else if(i===idx)simulation=state.fast?'skipped':'completed';
+  else if(current?.mode?.startsWith('OOC ·'))simulation='completed';
+  const tag=simulation==='completed'?'(Director)':simulation==='skipped'?'(Short turn)':live?.label==='Checking continuity…'?'(Decision)':'';
   status='Turn '+turn+' · '+status+(tag?' '+tag:'');
  }
  if(source.missing)status=missingTime;
@@ -826,7 +829,7 @@ function sceneState(c){
  const plan=current&&i===idx&&user.extra[memo];
  const intervention=plan&&!plan.fast
   ?plan.event||(plan.admit&&plan.data.entry==='override'?arrivalInstruction:'') :'';
- return {intervention,rows,fp,turn,s:state,source,instruction:current?.text,status};
+ return {intervention,rows,fp,turn,s:state,source,instruction:current?.text,simulation,status};
 }
 // Reconstruct authorized cues from the saved plan. Only the selected report
 // can confirm a cutaway or correct elapsed time and the resulting rating.
@@ -1628,7 +1631,10 @@ function refreshScene(flash=false){
  mood.title=moodSummary(state);
  mood.setAttribute?.('aria-label','Director mood: '+moodName(state)+', level '+level+' of 3');
  set('mood-label','Director · '+moodName(state));
- set('status',status);
+ const indicator=set('status',status);
+ indicator.dataset.simulation=scene.simulation;
+ indicator.title=({completed:'Simulation completed',skipped:'Simulation skipped',running:'Simulation in progress',failed:'Simulation failed or interrupted'})[scene.simulation]||'';
+ indicator.setAttribute?.('aria-label',[status,indicator.title].filter(Boolean).join(' · '));
  const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
  set('scene-info',[
   'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,

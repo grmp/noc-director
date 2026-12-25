@@ -9,7 +9,7 @@ const timingKeys=['clockCorrection','elapsedTime','eventContinuity','instruction
 const data={audience:{live:Array(8).fill(65),show:Array(8).fill(65),social:Array(8).fill(65)},cast:[{name:'Sam',status:'PRIVATE'}],minutes:1,entry:'none',place:'bar',here:'Sam',visible:'glass',beat:'PRIVATE',cut:'-',producer:'PRIVATE',game:'PRIVATE',media:'PRIVATE',fans:'PRIVATE',castLog:'PRIVATE',open:'PRIVATE',others:'PRIVATE',recent:'PRIVATE'};
 const ctx={chat,chatMetadata:{},async saveMetadata(){},characters:[{data:{description:'PRIVATE CARD',extensions:{noc32:{active:true}}}}],characterId:0,mainApi:'openai',
  getCurrentChatId:()=> 'chat',extensionSettings:{nocDirector33:settings},generateRaw:async r=>{
-  payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');
+  assert.equal(env.sceneState(ctx).simulation,'running');payload=JSON.parse(r.prompt);calls++;assert(!r.prompt.includes('nocRoutes'));if(failed)throw Error('offline');
   if(payload.timingReview&&replanFromBaseline)return JSON.stringify({...revision,cast:payload.previousValidatedPlan.cast,place:payload.previousValidatedPlan.place,producer:payload.previousValidatedPlan.producer});
   return JSON.stringify(payload.timingReview?revision:data);
  }};
@@ -132,6 +132,8 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
 }
 (async()=>{
  await run();
+ const simulation=()=>env.sceneState(ctx).simulation;
+ assert.equal(simulation(),'completed');
  const before=structuredClone(chat);
  settings.interval='always';settings.inspector=false;
  mode.value='active';mode.onchange();
@@ -145,11 +147,17 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  delete settings.interval;
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
+ assert.equal(simulation(),'skipped');
  assert.equal(state().mood,1,'short turns inherit the saved mood');
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
  const old=usage(),q=questions;await run('regenerate');assert.equal(usage(),old);assert.equal(questions,q);
+ assert.equal(simulation(),'skipped');
  await next();assert(state().fast);
  await next();assert(!state().fast);assert.match(last().reason,/limit/);
+ await run('regenerate');
+ chat.push({mes:'Still here. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'});
+ assert.equal(simulation(),'completed');
+ chat.pop();
  assert.match(usage(),/1 vs 3.*2 avoided/);
  assert.equal(calls,2);
  console.log(usage());
@@ -205,7 +213,8 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  reset();settings.interval='always';await next('offline','Yes','We talk.');
  assert(!state().fast);assert.match(last().reason,/Every turn/);delete settings.interval;
  reset();failed=true;await next({...routine,commitment:1});assert(last().error);assert.equal(last().calls,1);
- failed=false;await run('regenerate');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
+ assert.equal(simulation(),'failed');
+ failed=false;await run('regenerate');assert.equal(simulation(),'completed');assert.match(last().reason,/recovery/);assert.match(usage(),/2 decisions/);
  reset();
  const pass={clockCorrection:.95,elapsedTime:.91,eventContinuity:.96,instructionCompliance:.9,duration:.95,rest:.92,schedule:.9};
  // A format change must not reintroduce the previous format's public event.

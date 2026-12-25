@@ -116,6 +116,8 @@ Except for per-chat Decision activation, **Dynamics**, **Current chat** and the 
 
 ## Checking a turn
 
+The scene bar dot shows the current player turn. Orange means the Director is reviewing, green means the review completed, white means a short turn skipped review, and red means review failed or was interrupted. Hover over the status for a text description. For example, a green dot stays green when you swipe a completed turn. The swipe reuses its plan. No dot appears before a result is available during the initial Decision check.
+
 Open **Decision Log · spoilers** in the scene bar (under **Details** on narrow screens). Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director mood, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
 
 The log works without the Decision model or Turn Inspector and uses existing chat history. Changing a swipe updates reported results. Edited history can invalidate older entries. It shows the current plan per turn, not every attempt. Observer percentages appear alongside the plan only while a matching inspector trace is available.
