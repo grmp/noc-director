@@ -2427,7 +2427,7 @@ function brief(s){
  const a=s.data,t=time(!s.continuing&&Number.isInteger(s.start)?s.start:s.clock);
  const jump=!s.fast&&['skip','montage'].includes(a.transition);
  let facts={time:t.stamp,day:t.day,location:a.place,present:a.here};
- if(s.correction?.only)return sceneContext(facts)+'\n## Clock correction\nOutside the story. Confirm the corrected day and local time OOC only. No time passes. Leave the story unchanged. Omit NPC and time reports.';
+ if(s.correction?.only)return sceneContext(facts)+'\n## Clock correction\nClock already corrected. Leave the story unchanged. Output exactly this HTML comment and nothing else. No visible text, Markdown fences or NPC reports.\n<!-- NOC32_REPORT {"elapsedMinutes":0} -->';
  if(s.correction&&!s.continuing)facts.clockCorrection='Start at '+time(s.start).stamp+' (show day '+time(s.start).day+'). The clock was corrected. Count only the following action, never the offset.';
  if(a.protect)facts.continuity='Keep this moment uninterrupted. Stay with the participants until it resolves naturally.';
  if(!s.fast){

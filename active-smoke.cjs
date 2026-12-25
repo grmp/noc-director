@@ -197,7 +197,11 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.deepEqual(state().cancelled,[2]);assert.deepEqual(state().used,[1]);
  assert(env.ratingRequests.delete(env.ratingKey(ctx)));assert.deepEqual(chat[1].extra.nocDirector32,previous);
  assert.match(log(),/Day 2 .*05:13 → Day 3 .*10:00/);assert.match(log(),/relative .*05:28 → .*10:15/);
- assert.match(chat.at(-1).extra.noc33Instruction.text,/OOC only/);
+ const ack='<!-- NOC32_REPORT {"elapsedMinutes":0} -->';
+ assert(chat.at(-1).extra.noc33Instruction.text.includes('No visible text, Markdown fences or NPC reports.\n'+ack));
+ chat.push({mes:ack});
+ assert.equal(clock().clock,3480);assert.equal(clock().reported,0);
+ chat.pop();
  const savedCounts=[calls,questions];
  chat.push({mes:'OK <!-- NOC32_REPORT {"elapsedMinutes":287,"cutaway":true} -->'});
  chat.splice(0,chat.length,...JSON.parse(JSON.stringify(chat)));
