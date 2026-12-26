@@ -411,7 +411,7 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
-const releaseVersion='3.27.0';
+const releaseVersion='3.28.0';
 const filterVersion=7;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
@@ -458,7 +458,7 @@ const previousWire=Object.fromEntries(Object.entries(previousQuestions).map(([na
  criteria:previousCriteria[name]
 }]));
 const decisionText=value=>withoutReport(value).replace(/<!--[\s\S]*?(?:-->|$)/g,'').trim();
-const narrationLimit=3200,actionLimit=1600;
+const narrationFallbackLimit=3200,actionLimit=1600;
 function decisionState(rows){
  return rows.slice(-4).map(r=>({speaker:r.is_user?'player':'story',text:decisionText(r.mes).slice(-1600)}));
 }
@@ -486,7 +486,7 @@ function filterState(rows,prior,base,previous=false){
   latestNarration:history.at(-2)?.text||'',currentPlayerAction:history.at(-1)?.text||''};
  if(previous)return JSON.stringify(latest);
  latest.currentPlayerAction=playerExcerpt(decisionText(rows.at(-1)?.mes),actionLimit);
- latest.latestNarration=decisionText(rows.at(-2)?.mes).slice(-narrationLimit);
+ latest.latestNarration=decisionText(rows.at(-2)?.mes);
  const scene=prior?.data,event=scene?.nextEvent;
  return {scope:'Judge what latestNarration realizes and what currentPlayerAction does or directs, including implicit intent. earlierContext and priorScene are background only.',
   ...latest,priorScene:{
@@ -661,21 +661,19 @@ async function filterDecision(session,rows,baseline,required,{prior,base,account
  const metrics={};
  const version=previous?6:filterVersion;
  const route={version,reason:required,skip:false,fallback:false,baseline:!baseline,calls:0,input:0,output:0,jev:metrics};
- if(!previous){
-  route.reason||=decisionText(rows.at(-2)?.mes).length>narrationLimit?'Narration exceeds the Decision context limit':'';
-  if(route.reason){
-   route.answer='No routing request · deterministic review';
-   return route;
-  }
+ if(!previous&&route.reason){
+  route.answer='No routing request · deterministic review';
+  return route;
  }
+ const longNarration=!previous&&decisionText(rows.at(-2)?.mes).length>narrationFallbackLimit;
  const questions=previous?previousWire:filterQuestions;
  route.answer=await decisionRequest(session.connection,filterState(rows,prior,base,previous),questions,metrics);
  const valid=Object.keys(questions).every(key=>Number.isFinite(metrics.scores?.[key]));
  route.fallback=!valid;
  if(previous)return Object.assign(route,previousVerdict(metrics.scores,required,baseline,valid));
  if(!valid){
-  route.skip=baseline&&accountInterval==='auto';
-  route.reason='API fallback · '+(accountInterval==='auto'?'Automatic · '+(route.skip?'eligible short dialogue':'review required'):'Every turn');
+  route.skip=baseline&&accountInterval==='auto'&&!longNarration;
+  route.reason='API fallback · '+(accountInterval==='auto'?'Automatic · '+(route.skip?'eligible short dialogue':'review required'):'Every turn')+(longNarration?' · long narration':'');
   return route;
  }
  return Object.assign(route,filterVerdict(metrics.scores));

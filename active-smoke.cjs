@@ -234,7 +234,13 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
   reset();timing={duration:.95,rest:.98,schedule:.99};await next(routine,'Yes',reply);assert.equal(last().calls,1);assert(!last().jev.sent);
   assert.equal(!!last().timing,reply.includes('elapsedMinutes'));
  }
- reset();await next(routine,'Fine','t'.repeat(3201));assert(!last().jev.sent);assert.match(last().reason,/context limit/);
+ // Long narration is sent in full; API failure cannot authorize an unreviewed reuse.
+ reset();await next(routine,'Fine','t'.repeat(3201));
+ assert(last().jev.sent);assert(state().fast);assert.equal(last().calls,0);
+ const longRequest=JSON.parse(decisionBodies.at(-1));
+ assert.equal(longRequest.state.latestNarration.length,3201);
+ reset();await next('offline','Fine','t'.repeat(3201));
+ assert(!state().fast);assert.equal(last().calls,1);assert.match(last().reason,/fallback/);assert.match(last().reason,/long narration/);
  for(const a of [{...routine,location:.88},{...routine,relationship:.55},{...routine,ooc:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,conflict:.48}]){
   reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
  }
