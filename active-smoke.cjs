@@ -197,6 +197,20 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
   reset();change(state());await next();assert.equal(last().calls,1,name);assert.match(last().reason,reason);assert(!last().jev.sent,name);
   delete settings.interval;delete settings.history;
  }
+ reset();Object.assign(state(),{declineFrom:74,responded:false,admit:false,event:null});
+ state().data.protect=true;state().data.naturalBreak=false;
+ await next();
+ assert.equal(last().calls,0);assert(state().fast);assert(last().skip);assert(last().jev.sent);
+ assert.match(last().reason,/Routine minute/);
+ assert.equal(state().declineFrom,74);assert.equal(state().responded,false);assert.equal(state().data.protect,true);assert.equal(state().skips,1);
+ await next();assert.equal(last().calls,0);assert(state().fast);assert.equal(state().declineFrom,74);assert.equal(state().skips,2);
+ await next();assert.equal(last().calls,1);assert(!state().fast);assert.match(last().reason,/limit/);assert(!last().jev.sent);
+ for(const cue of ['admit','event']){
+  reset();Object.assign(state(),{declineFrom:74,responded:false,admit:cue==='admit',event:cue==='event'?'Authorized event':null});
+  state().data.protect=true;state().data.naturalBreak=false;
+  await next();
+  assert.equal(last().calls,1,cue);assert.match(last().reason,/Arrival/,cue);assert(!last().jev.sent,cue);
+ }
  for(const reply of ['<!-- NOC32_REPORT invalid -->','<!-- NOC32_REPORT {"elapsedMinutes":6} -->','<!-- update character start PRIVATE -->']){
   reset();timing={duration:.95,rest:.98,schedule:.99};await next(routine,'Yes',reply);assert.equal(last().calls,1);assert(!last().jev.sent);
   assert.equal(!!last().timing,reply.includes('elapsedMinutes'));

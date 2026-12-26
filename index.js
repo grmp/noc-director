@@ -628,7 +628,8 @@ function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,
  if(!o.liveAudience&&base+1-(prior.checkedAt??base)>=120)return 'Rating check due';
  if(base+1-prior.review>=o.npcs)return 'Offscreen activity check due';
  if(!prior.data.protect&&base+1-cutSince>=90)return 'Cutaway review due';
- if(prior.admit||prior.event||prior.declineFrom!=null)return 'Arrival, intervention or pending decline';
+ // Protected declines may finish through bounded routine reuse; arrivals and events never bypass review.
+ if(prior.admit||prior.event||(prior.declineFrom!=null&&!prior.data.protect))return 'Arrival, intervention or pending decline';
  if(prior.data.transition!=='scene'||prior.data.naturalBreak)return 'Transition or scene boundary';
  if(!(prior.skips<o.skip)||2*(prior.skips+1)+1>o.history)return 'Reuse or history limit';
  if(/<!--\s*(?:new|update) character start/i.test(rows.at(-2)?.mes||''))return 'Narrator cast update';
