@@ -411,6 +411,7 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
+const releaseVersion='3.26.0';
 const filterVersion=7;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
@@ -839,6 +840,34 @@ function routesFor(user,hash){
  return record?.hash===hash&&Array.isArray(record.runs)?record.runs.filter(r=>r&&typeof r.skip==='boolean'&&
   typeof r.baseline==='boolean'&&[0,1,2].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
 }
+function addedCallDetails(runs){
+ const causes=new Map(),triggers=new Map(),flags=new Map();
+ const count=(map,key)=>map.set(key,(map.get(key)||0)+1);
+ const list=map=>[...map].sort((a,b)=>b[1]-a[1]).map(([key,n])=>key+' '+n).join(' · ');
+ for(const r of runs){
+  if(!r.baseline&&r.calls){
+   count(causes,r.fallback?'API fallback':r.jev?.sent?'Decision routing':
+    r.answer==='No routing request · deterministic review'?'Mandatory review':'Unknown first review');
+  }
+  if(r.calls!==2)continue;
+  const source=r.replan?.source;
+  count(causes,source==='decision'?'Decision timing':source==='local'?'Local clock':
+   source==='decision+local'?'Timing + local clock':'Unknown replan');
+  if(source==='decision'||source==='decision+local'){
+   if(typeof r.timing?.trigger==='string'){
+    for(const key of new Set(r.timing.trigger.split(', ')))count(triggers,key);
+   }
+   if(Array.isArray(r.timing?.flagged)){
+    for(const key of new Set(r.timing.flagged))count(flags,key);
+   }
+  }
+ }
+ const lines=[];
+ if(causes.size)lines.push('Added calls · '+list(causes));
+ if(triggers.size)lines.push('Timing triggers (may overlap) · '+list(triggers));
+ if(flags.size)lines.push('Flagged criteria (may overlap) · '+list(flags));
+ return lines;
+}
 function routeUsage(runs){
  let calls=0,baseline=0,avoided=0,added=0,input=0,output=0,expectedInput=0,expectedOutput=0;
  for(const r of runs){
@@ -858,6 +887,7 @@ function routeUsage(runs){
  const lines=[
   'Director calls · '+calls+' vs '+baseline+' in 3.12 · '+avoided+' avoided · '+added+' added'+
    ' · net '+(baseline-calls)+percent(baseline,calls),
+  ...addedCallDetails(runs),
   'Estimated Director tokens · '+tokens+' vs '+expected+' · saved '+(expected-tokens)+percent(expected,tokens),
   'Director input / output · '+input+' / '+output+' vs '+expectedInput+' / '+expectedOutput
  ];
@@ -877,8 +907,13 @@ function chatUsage({rows,fp}){
  const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
  if(!runs.length)return '';
  const current=runs.filter(r=>r.version===filterVersion);
- const total='Active filter · '+runs.length+(runs.length===1?' decision':' decisions')+' in this chat\n'+routeUsage(runs);
- return current.length&&current.length<runs.length?total+'\nCurrent filter · '+current.length+(current.length===1?' decision':' decisions')+'\n'+routeUsage(current):total;
+ const release=runs.filter(r=>r.release===releaseVersion);
+ const title='Director '+releaseVersion;
+ const summary=(label,items)=>label+' · '+items.length+(items.length===1?' decision':' decisions')+'\n'+routeUsage(items);
+ const sections=[summary('Active filter · Entire chat'+(release.length===runs.length?' · '+title:''),runs)];
+ if(current.length&&current.length<runs.length&&current.length!==release.length)sections.push(summary('Current filter',current));
+ if(release.length<runs.length)sections.push(release.length?summary(title,release):title+' · 0 decisions');
+ return sections.join('\n');
 }
 // Read-only paired comparison on recorded inputs. Never replace a plan or
 // generate an alternate narrator response. Keep simulated counts out of usage.
@@ -2813,6 +2848,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   }
   if(route){
    u.extra??={};
+   route.release=releaseVersion;
    u.extra.nocRoutes={hash:fp[idx],runs:[...routesFor(u,fp[idx]),route]};
   }
   if(light){

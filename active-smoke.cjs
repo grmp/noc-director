@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const release=require('./manifest.json').version;
 const source=fs.readFileSync(__dirname+'/index.js','utf8');
 const chat=[{mes:'20:35 | Day #1'},{is_user:true,mes:'I arrive.'}];
 const settings={inspector:true};
@@ -117,6 +118,24 @@ const makeTimingData=(patch={})=>({transition:'scene',minutes:1,timeRelated:fals
  assert.equal(env.routesFor(user,'legacy').length,2);
  assert.equal(env.routesFor(user,'legacy')[0],legacy);
  assert.match(env.timingDetails(current.timing),/timing v8 · Test · duration < 30%/);
+ const totals=()=>env.chatUsage({rows:[{...user,is_user:true}],fp:['legacy']});
+ assert(totals().endsWith('Director '+release+' · 0 decisions'));
+ const combined={...current,release,baseline:false,calls:2,replan:{source:'decision+local'},
+  timing:{...current.timing,trigger:'Time jump, Sleep context',flagged:['rest']}};
+ user.extra.nocRoutes.runs.push(combined);
+ const summary=totals();
+ assert.match(summary,/4 vs 2.*2 added/);
+ const latest=summary.split('Director '+release+' · 1 decision')[1];
+ assert.match(latest,/2 vs 0.*2 added/);
+ assert.match(latest,/Added calls · Decision routing 1 · Timing \+ local clock 1/);
+ assert.match(latest,/Time jump 1 · Sleep context 1/);
+ assert.match(latest,/Flagged criteria .*rest 1/);
+ const other=env.routeUsage([{...legacy,calls:2},{...legacy,calls:2,replan:{source:'local'}},
+  {...legacy,baseline:false,jev:{},answer:'No routing request · deterministic review'},
+  {...legacy,baseline:false,fallback:true},{...legacy,calls:1,replan:{source:'decision'}}]);
+ assert.match(other,/4 added/);
+ assert.match(other,/Unknown replan 1 · Local clock 1 · Mandatory review 1 · API fallback 1/);
+ assert(!other.includes('Decision timing'));
 }
 async function run(type='normal'){
  const copy=structuredClone(chat);let aborted=false;
@@ -294,6 +313,10 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.deepEqual(payload.timingReview.flagged,['rest','schedule']);
  assert.equal(payload.now.stamp,'2025-07-12T20:36');
  assert.equal(state().data.nextEvent.stamp,revision.nextEvent.stamp);
+ assert.equal(last().release,release);
+ assert(usage().includes('Entire chat · Director '+release));
+ assert.match(usage(),/Added calls · Decision timing 1/);
+ assert.match(usage(),/Flagged criteria .*rest 1 · schedule 1/);
  assert.match(usage(),/2 vs 1.*1 added/);assert.match(usage(),/Decision model · 2 requests/);
  assert.match(env.decisionEntries(env.sceneState(ctx))[0].body,/Timing check · Reconsider/);
  const skipLog=env.decisionEntries(env.sceneState(ctx))[0].body;
