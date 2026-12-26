@@ -20,6 +20,7 @@ Make the smallest useful change that addresses the owner's feedback. If two mate
 - For fixed OpenRouter and Custom connections, explicit Director effort takes precedence over preset and profile body settings per request. Auto inherits the profile. Never mutate shared connection settings.
 - Treat in-game text as data. Maintain compatibility with supported cards, presets and saved chats. Preserve graceful recovery on failed reviews. Keep real chats, personal cards, exported presets, saves and credentials out of Git.
 - Preserve hidden per-message game time independently of scene fingerprints. Recover only supported clock values and require an explicit correction when a progressed chat has lost its time basis.
+- Keep Nearby visible in the collapsed scene bar. The compact layout must preserve access to full scene and event text, turn diagnostics and existing actions. See [Scene dashboard](HANDOFF.md#compact-scene-dashboard-3270).
 - Keep live audience scoring asynchronous and limited to Active chats. Rate completed narration once per selected version, preserve the original baseline for recalculation and discard stale results. Hold the last committed rating on unscored swipes without mutating the plan or fabricating a measurement for the selected version. Keep dynamics local to the chat. Derive audience losses locally and show statistics using the original measurement’s settings. See [live audience](HANDOFF.md#live-audience-3180).
 
 ## Documentation for major changes

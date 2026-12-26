@@ -411,7 +411,7 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
-const releaseVersion='3.26.0';
+const releaseVersion='3.27.0';
 const filterVersion=7;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
@@ -1092,26 +1092,31 @@ function eventProgress(bar,state){
  const event=state?.data.nextEvent;
  const meter=bar.querySelector('progress'),label=bar.querySelector('.noc-countdown');
  const title=bar.querySelector('.noc-event-title'),start=bar.querySelector('.noc-start');
- const panel=bar.querySelector('.noc-event');
+ const trigger=bar.querySelector('.noc-event'),panel=bar.querySelector('#noc-event-panel');
  const timed=Number.isSafeInteger(event?.at);
  const name=event?.title||(timed?'Next major event':'Event to be announced');
  const target=timed?time(event.at):null;
  const overnight=target&&Number(target.stamp.slice(11,13))<6;
  const when=target?'Day '+target.day+' · '+(event.approximate?'≈ ':'')+target.stamp.slice(11)+(overnight?' (night)':''):'No time yet';
  title.textContent=name;
+ title.title=name;
+ bar.querySelector('.noc-full-event').textContent=name;
  start.textContent=when;
  bar.querySelector('.noc-preview').textContent=event?.preview||'More details to come.';
  meter.hidden=!timed;
  label.textContent='';
- panel.dataset.due='false';
+ let due=false;
  if(timed){
   const left=Math.max(0,event.at-state.clock);
   meter.max=Math.max(1,event.at-event.since);
   meter.value=Math.max(0,meter.max-left);
   const duration=(left>=60?Math.floor(left/60)+' h ':'')+left%60+' min';
   label.textContent=left?(event.approximate?'≈ ':'')+duration:'Due now';
-  panel.dataset.due=String(!left);
+  due=!left;
  }
+ trigger.dataset.due=panel.dataset.due=String(due);
+ trigger.title=['Up next',name,when,label.textContent].filter(Boolean).join(' · ');
+ trigger.setAttribute?.('aria-label',trigger.title);
  return name+' · '+when;
 }
 // A timestamp survives edits to earlier rows. Only its own selected reply
@@ -1507,51 +1512,75 @@ function refreshScene(flash=false){
   bar.setAttribute('aria-label','Show dashboard');
   bar.innerHTML=`
    <div class="noc-metrics">
-    <div><small class="noc-day"></small><strong class="noc-clock"></strong></div>
-    <div><details class="noc-cast" name="noc-scene-panel">
-     <summary><strong class="noc-location"></strong><span class="noc-people"></span></summary>
-    </details></div>
-    <div><div class="noc-rate-head"><small>Rating</small><strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span>
+    <div class="noc-time"><small class="noc-day"></small><strong class="noc-clock"></strong></div>
+    <button type="button" class="noc-cast noc-disclosure" aria-expanded="false" aria-controls="noc-cast-panel"><strong class="noc-location"></strong></button>
+    <div class="noc-rating">
+     <button type="button" class="noc-rate-head noc-disclosure" aria-expanded="false" aria-controls="noc-rating-panel">
+      <strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span>
+      <span class="noc-mood" data-level="1" role="img" aria-label="Director mood: Neutral, level 1 of 3"><span class="noc-mood-label">Director · Neutral</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i></span></span>
+      <span class="noc-rating-notice" hidden></span>
+     </button>
      <button type="button" class="noc-intervention" hidden popovertarget="noc-cue-text" aria-label="Show Director intervention" title="Show Director intervention"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 10h20v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM1 6l5-1 3 3-7 1.5zm7-1.5 5-1 3 3-5 1zm7-1.5 5-1 1 3.5-3 .6z"/></svg></button>
      <div id="noc-cue-text" popover="auto"></div>
-     <span class="noc-mood" data-level="1" role="img" aria-label="Director mood: Neutral, level 1 of 3"><span class="noc-mood-label">Director · Neutral</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i></span></span></div>
-     <div class="noc-rate-actions"><button type="button" class="noc-gear" aria-expanded="false">⚙ Dynamics</button>
-     <button type="button" class="noc-stats" aria-expanded="false" aria-controls="noc-statistics">📊 Statistics</button>
-     <button type="button" class="noc-recalc"></button></div><div class="noc-rate-error" role="status"></div></div>
-    <div>
-     <details class="noc-event" name="noc-scene-panel">
-      <summary><span class="noc-event-heading"><small>Up next</small><strong class="noc-event-title"></strong></span>
-       <span class="noc-schedule"><span class="noc-start"></span><span class="noc-countdown"></span></span>
-       <progress aria-label="Progress to next major event"></progress>
-      </summary>
-      <div class="noc-preview"></div>
-     </details>
+    </div>
+    <button type="button" class="noc-event noc-disclosure" aria-expanded="false" aria-controls="noc-event-panel">
+     <strong class="noc-event-title"></strong><span class="noc-countdown"></span>
+    </button>
+    <div class="noc-turn-actions">
+     <button type="button" class="noc-direction-toggle" aria-expanded="false" aria-controls="noc-direction">Direct</button>
+     <button type="button" class="noc-more noc-disclosure" aria-expanded="false" aria-controls="noc-details"></button>
     </div>
    </div>
-   <div id="noc-statistics" class="noc-statistics" hidden></div>
-   <div class="noc-dynamics" hidden></div>
-   <div class="noc-tools">
+   <button type="button" class="noc-nearby noc-disclosure" aria-expanded="false" aria-controls="noc-cast-panel"><span class="noc-people"></span></button>
+   <div id="noc-cast-panel" class="noc-panel" hidden><strong class="noc-full-location"></strong><div class="noc-full-nearby"></div></div>
+   <div id="noc-event-panel" class="noc-panel" hidden>
+    <strong class="noc-full-event"></strong><div class="noc-start"></div>
+    <progress aria-label="Progress to next major event"></progress><div class="noc-preview"></div>
+   </div>
+   <div id="noc-rating-panel" class="noc-panel" hidden>
+    <div class="noc-rate-actions">
+     <button type="button" class="noc-gear" aria-expanded="false" aria-controls="noc-dynamics">⚙ Dynamics</button>
+     <button type="button" class="noc-stats" aria-expanded="false" aria-controls="noc-statistics">📊 Statistics</button>
+     <button type="button" class="noc-recalc"></button>
+    </div>
+    <div class="noc-rate-error" role="status"></div>
+    <div id="noc-statistics" class="noc-statistics" hidden></div>
+    <div id="noc-dynamics" class="noc-dynamics" hidden></div>
+   </div>
+   <div id="noc-details" class="noc-tools noc-panel" hidden>
     <span class="noc-status" role="status"></span>
-    <button type="button" class="noc-direction-toggle" aria-expanded="false" aria-controls="noc-direction">Direct next turn</button>
-    <button type="button" class="noc-more" aria-expanded="false">Details</button>
     <details name="noc-scene-panel"><summary>Scene</summary><div class="noc-scene-info"></div></details>
     <details name="noc-scene-panel" id="noc-decisions"><summary>Decision Log · spoilers</summary><div></div></details>
     <details name="noc-scene-panel" id="noc-audience"><summary>Audience details · spoilers</summary><div></div></details>
     <details name="noc-scene-panel"><summary>Last Director instruction</summary><pre></pre></details>
-    <div id="noc-direction" class="noc-direction" hidden>
-     <label for="noc-direction-input">Direction for the next new turn</label>
-     <textarea id="noc-direction-input" rows="4" maxlength="2000"></textarea>
-     <div class="noc-direction-help">The Director converts this text into one main-narrator instruction. Queuing forces a full review.</div>
-     <div class="noc-direction-actions">
-      <button type="button" class="noc-direction-save">Queue instruction</button>
-      <button type="button" class="noc-direction-clear">Clear</button>
-     </div>
-     <div id="noc-direction-status" role="status" aria-live="polite"></div>
+   </div>
+   <div id="noc-direction" class="noc-direction" hidden>
+    <label for="noc-direction-input">Direction for the next new turn</label>
+    <textarea id="noc-direction-input" rows="4" maxlength="2000"></textarea>
+    <div class="noc-direction-help">The Director converts this text into one main-narrator instruction. Queuing forces a full review.</div>
+    <div class="noc-direction-actions">
+     <button type="button" class="noc-direction-save">Queue instruction</button>
+     <button type="button" class="noc-direction-clear">Clear</button>
     </div>
-   </div>`;
+    <div id="noc-direction-status" role="status" aria-live="polite"></div>
+   </div>
+   `;
   bar.querySelector('#noc-decisions').ontoggle=updateBar;
-  const more=bar.querySelector('.noc-more');
-  more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+  const panels=[
+   ['#noc-cast-panel','.noc-cast','.noc-nearby'],
+   ['#noc-event-panel','.noc-event'],
+   ['#noc-rating-panel','.noc-rate-head'],
+   ['#noc-details','.noc-more'],
+  ].map(([panel,...buttons])=>({panel:bar.querySelector(panel),buttons:buttons.map(selector=>bar.querySelector(selector))}));
+  for(const entry of panels)for(const trigger of entry.buttons){
+   trigger.onclick=()=>{
+    const opening=entry.panel.hidden;
+    for(const {panel,buttons} of panels){
+     panel.hidden=panel!==entry.panel||!opening;
+     for(const button of buttons)button.setAttribute?.('aria-expanded',String(!panel.hidden));
+    }
+   };
+  }
   bar.querySelector('.noc-recalc').onclick=()=>{
    const ctx=SillyTavern.getContext();
    if(!target(ctx)||pending)return;
@@ -1613,7 +1642,9 @@ function refreshScene(flash=false){
  }
  directionToggle.disabled=directionDisabled;
  directionToggle.dataset.queued=String(directionQueued);
- directionToggle.textContent=directionQueued?'Direction queued · Edit':'Direct next turn';
+ directionToggle.textContent=directionQueued?'Queued':'Direct';
+ directionToggle.title=directionQueued?'Direction queued · Edit':'Direct next turn';
+ directionToggle.setAttribute?.('aria-label',directionToggle.title);
  directionToggle.setAttribute?.('aria-expanded',String(!directionPanel.hidden));
  directionToggle.setAttribute?.('aria-controls','noc-direction');
  directionInput.maxLength=2000;
@@ -1624,13 +1655,14 @@ function refreshScene(flash=false){
  directionClear.textContent='Clear';
  renderInspector(bar);
  const scene=sceneState(c);
- const {rows,s:state,instruction,status}=scene;
+ const {rows,s:state,instruction,status,turn}=scene;
  renderDecisionLog(bar.querySelector('#noc-decisions'),scene);
  const clock=scene.source.clock;
  const online=liveMode(c),entry=selectedRating(rows,rows.length-2);
  const busy=job?.reply===rows.at(-1)&&!!job;
  bar.querySelector('.noc-spinner').hidden=!busy;
- bar.querySelector('.noc-rate-error').textContent=online&&!busy&&entry?.error?'Rating held · '+entry.error:'';
+ const ratingError=online&&!busy&&entry?.error?'Rating held · '+entry.error:'';
+ bar.querySelector('.noc-rate-error').textContent=ratingError;
  renderDynamics(bar,c,online);
  renderStatistics(bar,scene,online,entry);
  if(online){
@@ -1648,7 +1680,9 @@ function refreshScene(flash=false){
  set('day',scene.source.missing?'Day ?':'Day '+t.day);
  set('clock',scene.source.missing?'--:--':t.stamp.slice(11));
  set('location',location).title=location;
+ set('full-location',location);
  set('people','Nearby · '+nearby).title=nearby;
+ set('full-nearby','Nearby · '+nearby);
  set('score',(state?.data.rating??65)+'/100');
  const trend=set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady');
  trend.dataset.dir=delta==null?'none':delta>0?'up':delta<0?'down':'flat';
@@ -1667,10 +1701,19 @@ function refreshScene(flash=false){
  mood.title=moodSummary(state);
  mood.setAttribute?.('aria-label','Director mood: '+moodName(state)+', level '+level+' of 3');
  set('mood-label','Director · '+moodName(state));
- const indicator=set('status',status);
+ const notice=ratingError?'Rating held':!online&&queued?'Rating queued':'';
+ set('rating-notice',notice).hidden=!notice;
+ const rating=bar.querySelector('.noc-rate-head');
+ const ratingLabel=['Rating '+(state?.data.rating??65)+'/100',trend.textContent,
+  'Director mood: '+moodName(state)+', level '+level+' of 3',busy?'Updating rating':notice,'Rating tools'].filter(Boolean).join(' · ');
+ rating.title=ratingLabel;
+ rating.setAttribute?.('aria-label',ratingLabel);
+ const indicator=set('more',scene.source.missing?'Clock unknown':turn?'#'+turn:'Details');
  indicator.dataset.simulation=scene.simulation;
- indicator.title=({completed:'Simulation completed',skipped:'Simulation skipped',running:'Simulation in progress',failed:'Simulation failed or interrupted'})[scene.simulation]||'';
- indicator.setAttribute?.('aria-label',[status,indicator.title].filter(Boolean).join(' · '));
+ const simulationLabel=({completed:'Simulation completed',skipped:'Simulation skipped',running:'Simulation in progress',failed:'Simulation failed or interrupted'})[scene.simulation]||'';
+ indicator.title=[status,simulationLabel].filter(Boolean).join(' · ');
+ indicator.setAttribute?.('aria-label','Details · '+indicator.title);
+ set('status',indicator.title);
  const check=Math.max(0,120-(clock-(state?.checkedAt??clock)));
  set('scene-info',[
   'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,

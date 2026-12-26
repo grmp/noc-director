@@ -13,6 +13,8 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.27.0** — Back up the old folder, replace `index.js`, `style.css` and `manifest.json` together, and reload the SillyTavern page. Existing chats use the [compact dashboard](#compact-dashboard) immediately. No save conversion or server restart is required.
+
 **Upgrading to 3.26.0** — Replace `index.js` and `manifest.json` together and reload SillyTavern. No settings or save conversion are needed. In **Decision Log · spoilers**, the Director 3.26.0 summary starts at zero active decisions. Older attempts remain in the chat total. When all attempts belong to this release, one heading covers both totals.
 
 **Upgrading to 3.25.1** — Replace `index.js` and `manifest.json` together and reload SillyTavern. No card, preset or save conversion is required. In **Active review filter**, a protected scene with only a pending decline can now use bounded routine short turns instead of forcing a Director review every turn. The decline remains pending; arrivals, events, unprotected declines and all other guards still require full review. A discretionary response can therefore wait until the scene ends or the next mandatory review. The Decision Log shows `Reuse` instead of `Full review · Arrival, intervention or pending decline` for an eligible protected turn.
@@ -87,11 +89,11 @@ After updating the extension and reloading SillyTavern, open **Last Director ins
 
 Both prompts ask the models to consider what a character has already done today before starting a familiar activity again. For example, after Tom has cooked for the group, he can answer a question about his fee and still cook the dinner he agreed to prepare later. This applies automatically across formats on the next in-game turn after updating and reloading SillyTavern. You can continue your existing chat. Results depend on the models and the history they receive.
 
-Outside live mode, **Recalculate rating next turn** in the Rating tile queues one full review in this chat, even for short dialogue. Click **Rating queued · Cancel** to undo it. Reloading clears the request. Cached replies, previews, OOC pauses, clock-only corrections and failed or invalid assessments leave it queued. A valid **Manual** result restarts the 120-minute interval and follows normal audience and production rules.
+Outside live mode, **Recalculate rating next turn** in the panel opened by the rating score queues one full review in this chat, even for short dialogue. Click **Rating queued · Cancel** to undo it. Reloading clears the request. Cached replies, previews, OOC pauses, clock-only corrections and failed or invalid assessments leave it queued. A valid **Manual** result restarts the 120-minute interval and follows normal audience and production rules.
 
 ### Direct next turn
 
-Open **Direct next turn** in the dashboard tools to write an optional production, scene-focus or pacing direction of up to 2,000 characters. Select **Queue instruction** to save it for the next new turn. The button then reads **Direction queued · Edit** and reopens the existing text. **Clear** removes the queued direction or the current draft. Empty and overlong input is rejected, and the direction controls and textarea are disabled while a review is pending.
+Select **Direct** in the dashboard to write an optional production, scene-focus or pacing direction of up to 2,000 characters. Select **Queue instruction** to save it for the next new turn. The button then reads **Queued** and reopens the existing text. **Clear** removes the queued direction or the current draft. Empty and overlong input is rejected, and the direction controls and textarea are disabled while a review is pending.
 
 Queuing forces a full Director review even when short-turn reuse or the Active review filter would otherwise apply. The raw text goes only to the configured Director model as `playerDirection`. The Director formulates a separate, validated `narratorInstruction` of at most 600 characters; the raw text is not forwarded to the narrator and is not added to Decision routing, observation, timing checks or live-audience requests. The narrator receives only the generated instruction under **Player-approved direction**, within its existing responsibilities. Player choices, independent character decisions and NPC ownership remain open.
 
@@ -109,7 +111,13 @@ For a new arrival, the narrator gives the participant a goal and something alrea
 
 An orange clapperboard flashes once when the Director sends a surprise event or an unscheduled arrival to the narrator. It stays visible until you send your next message, even if you continue or regenerate the reply. It signals the instruction, not confirmation that the narrator carried it out. Routine reviews, scheduled arrivals and cutaways leave it hidden. Click the clapperboard to read just the instruction. Click outside the window or press Escape to close it. For an unscheduled arrival, the instruction asks the narrator to create a participant and leaves their identity open.
 
-The dashboard above the chat groups the game day and clock, location and nearby characters, rating and trend, and upcoming event and countdown into four tiles. Beside the rating, a three-segment **Director mood** indicator shows **Neutral**, **Tense** or **Chaos** with a text label and level from 1 to 3. Turn status appears below. It ends with `(Director)` when the displayed turn's plan came from a full Director review, and with `(Decision)` when the turn was decided locally (short turn, cached plan, fallback or pause), for example **Turn 337 · Narrated · +2 min (Director)**. On narrow screens the location and event each get a full row. Nearby names and the event title each show up to two lines before expansion. Before the first review it shows the starting time and initial rating. Update `index.js`, `style.css` and `manifest.json` together and reload the page.
+### Compact dashboard
+
+The dashboard puts the game day, clock, location, rating, trend, Director mood, event countdown and turn controls on one row when there is room. **Nearby** shows who is nearby on a separate line. Select the location or **Nearby** to read the full location and list, including any text shortened to fit. On narrow chats, the top row wraps into several rows.
+
+Select the rating score for **Dynamics**, **Statistics** and **Recalculate**, or **Recalculate rating next turn** outside live mode. Select the event title or countdown to see the scheduled time, progress meter and public preview. **Direct** opens the next-turn instruction. The turn button, for example **#337**, opens the full turn status, **Scene**, **Decision Log · spoilers**, **Audience details · spoilers**, **Last Director instruction** and the **Turn Inspector** when enabled. The dot on the turn button shows simulation status. The intervention icon still opens its own preview when a cue is available.
+
+For example, the Nearby line can show “Nick returning; Kira at the bar.” A longer list opens in full when you select the line. An event with a countdown of **26 h 15 min** opens to show its scheduled day and time. Before the first review the bar shows the starting time and initial rating.
 
 Tap the location for the full list of nearby characters. On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, the live rating mode or minutes until the scheduled rating check, the Director mood and the cutaway timer. Outside live mode, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event, manual check or strong shift can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
@@ -130,9 +138,9 @@ If two residents argued privately in the kitchen, they may still be tense at din
 
 ## Checking a turn
 
-The scene bar dot shows the current player turn. Orange means the Director is reviewing, green means the review completed, white means a short turn skipped review, and red means review failed or was interrupted. Hover over the status for a text description. For example, a green dot stays green when you swipe a completed turn. The swipe reuses its plan. No dot appears before a result is available during the initial Decision check.
+The scene bar dot shows the current player turn. Orange means the Director is reviewing, green means the review completed, white means a short turn skipped review, and red means review failed or was interrupted. Hover over the turn button or open it for the full text status. For example, a green dot stays green when you swipe a completed turn. The swipe reuses its plan. No dot appears before a result is available during the initial Decision check.
 
-Open **Decision Log · spoilers** in the scene bar (under **Details** on narrow screens). Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director mood, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
+Select the turn button in the scene bar, then open **Decision Log · spoilers**. Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director mood, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
 
 The log works without the Decision model or Turn Inspector and uses existing chat history. Changing a swipe updates reported results. Edited history can invalidate older entries. It shows the current plan per turn, not every attempt. Observer percentages appear alongside the plan only while a matching inspector trace is available.
 
@@ -208,7 +216,7 @@ Saved turns from older versions have no mood field and display Neutral until a f
 
 ### Rating statistics
 
-Open **📊 Statistics** beside **⚙ Dynamics**. The panel starts closed and reads saved measurements without a request. Rows are ordered by absolute influence. A star marks the strongest gain and penalty, including ties. Bars are relative to the largest contribution.
+Select the rating score, then open **📊 Statistics** beside **⚙ Dynamics**. The panel starts closed and reads saved measurements without a request. Rows are ordered by absolute influence. A star marks the strongest gain and penalty, including ties. Bars are relative to the largest contribution.
 
 In live mode, **Signal** is the selected reply's measured probability. **Points** includes the saved multipliers, strength and smoothing across all three channels. At defaults, 100% Attention contributes +1.13 points, while 70% contributes zero. **Natural loss** and **Audience expectations** show calculated deductions with a dash in the signal column. Older measurements keep their original seven rows. **Previous movement** shows the part carried forward by smoothing. **Rating change** includes channel limits and rounding, so it can differ from the sum shown. Switching replies updates the panel. Missing measurements or a failed recalculation can leave the rating visible without a breakdown.
 
@@ -230,7 +238,7 @@ One batch asks seven questions. It sends the end of the current narration (2,400
 | Fatigue penalty | 10 | 10 | 10 |
 | Authenticity penalty for contrived behavior | 10 | 10 | 10 |
 
-Open **⚙ Dynamics** in Rating. Changes apply to the next rating in this chat. **Reset to defaults** restores all 14 controls. The controls remain visible but disabled outside live mode.
+Select the rating score, then open **⚙ Dynamics**. Changes apply to the next rating in this chat. **Reset to defaults** restores all 14 controls. The controls remain visible but disabled outside live mode.
 
 | Control | Default | Range | Effect per channel |
 | --- | ---: | ---: | --- |
@@ -264,7 +272,7 @@ The simulated rating starts at 65. At the first full review after 120 game minut
 | Authenticity | 7 | 5 | 3 | 5 |
 | Humor | 5 | 3 | 7 | 5 |
 
-The scene bar shows the last measured change (↑ up, ↓ down, → steady or Initial). Expand **Audience details** to inspect the trigger, game time, three channel changes and the Director’s explanation. The trend persists across ordinary turns. A major event or a strong shift resets the 120-minute interval. A long jump generates one assessment for the elapsed story. A shorter reported duration can still undo a scheduled check, but a strong shift reflects the reviewed scene and survives that correction. Older custom rating intervals no longer apply.
+The scene bar shows the last measured change (↑ up, ↓ down, → steady or Initial). Select the turn button and expand **Audience details · spoilers** to inspect the trigger, game time, three channel changes and the Director’s explanation. The trend persists across ordinary turns. A major event or a strong shift resets the 120-minute interval. A long jump generates one assessment for the elapsed story. A shorter reported duration can still undo a scheduled check, but a strong shift reflects the reviewed scene and survives that correction. Older custom rating intervals no longer apply.
 
 The Director judges whether a new event changes the stakes. A public partner switch, a consequential reveal or a pivotal first connection can qualify. Rumors and repeated reactions alone should not. The next review receives the measured changes so production can follow a developing relationship or address the fallout of a viral moment.
 
