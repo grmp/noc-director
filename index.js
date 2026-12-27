@@ -411,7 +411,7 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
-const releaseVersion='3.28.0';
+const releaseVersion='3.28.1';
 const filterVersion=7;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
@@ -904,13 +904,20 @@ function routeUsage(runs){
 function chatUsage({rows,fp}){
  const runs=rows.flatMap((r,i)=>r.is_user?routesFor(r,fp[i]):[]);
  if(!runs.length)return '';
- const current=runs.filter(r=>r.version===filterVersion);
- const release=runs.filter(r=>r.release===releaseVersion);
+ // Runs saved before 3.26.0 carry no release tag and pre-3.24.0 ones lack replan
+ // attribution. Report them separately instead of mixing them into the totals.
+ const tagged=runs.filter(r=>typeof r.release==='string'),legacy=runs.filter(r=>typeof r.release!=='string');
+ const current=tagged.filter(r=>r.version===filterVersion);
+ const release=tagged.filter(r=>r.release===releaseVersion);
  const title='Director '+releaseVersion;
  const summary=(label,items)=>label+' · '+items.length+(items.length===1?' decision':' decisions')+'\n'+routeUsage(items);
- const sections=[summary('Active filter · Entire chat'+(release.length===runs.length?' · '+title:''),runs)];
- if(current.length&&current.length<runs.length&&current.length!==release.length)sections.push(summary('Current filter',current));
- if(release.length<runs.length)sections.push(release.length?summary(title,release):title+' · 0 decisions');
+ const sections=[];
+ if(tagged.length){
+  sections.push(summary('Active filter · Entire chat'+(release.length===tagged.length?' · '+title:''),tagged));
+  if(current.length&&current.length<tagged.length&&current.length!==release.length)sections.push(summary('Current filter',current));
+  if(release.length<tagged.length)sections.push(release.length?summary(title,release):title+' · 0 decisions');
+ }
+ if(legacy.length)sections.push(summary('Untagged legacy (pre-3.26)',legacy));
  return sections.join('\n');
 }
 // Read-only paired comparison on recorded inputs. Never replace a plan or

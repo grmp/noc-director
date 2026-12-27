@@ -119,17 +119,26 @@ const makeTimingData=(patch={})=>({transition:'scene',minutes:1,timeRelated:fals
  assert.equal(env.routesFor(user,'legacy')[0],legacy);
  assert.match(env.timingDetails(current.timing),/timing v8 · Test · duration < 30%/);
  const totals=()=>env.chatUsage({rows:[{...user,is_user:true}],fp:['legacy']});
- assert(totals().endsWith('Director '+release+' · 0 decisions'));
+ // Untagged pre-3.26 runs are listed separately, never mixed into tagged totals.
+ assert.match(totals(),/^Untagged legacy \(pre-3\.26\) · 2 decisions\n/);
+ assert(!totals().includes('Entire chat'));
  const combined={...current,release,baseline:false,calls:2,replan:{source:'decision+local'},
   timing:{...current.timing,trigger:'Time jump, Sleep context',flagged:['rest']}};
  user.extra.nocRoutes.runs.push(combined);
- const summary=totals();
- assert.match(summary,/4 vs 2.*2 added/);
+ let summary=totals();
+ assert(summary.includes('Active filter · Entire chat · Director '+release+' · 1 decision'));
+ assert.match(summary,/2 vs 0.*2 added/);
+ assert.match(summary,/Added calls · Decision routing 1 · Timing \+ local clock 1/);
+ assert.match(summary,/Time jump 1 · Sleep context 1/);
+ assert.match(summary,/Flagged criteria .*rest 1/);
+ assert.match(summary,/Untagged legacy \(pre-3\.26\) · 2 decisions/);
+ // A tagged run from an older release keeps its own section beside the current one.
+ user.extra.nocRoutes.runs.push({...current,release:'3.26.0'});
+ summary=totals();
+ assert(summary.includes('Active filter · Entire chat · 2 decisions'));
  const latest=summary.split('Director '+release+' · 1 decision')[1];
  assert.match(latest,/2 vs 0.*2 added/);
  assert.match(latest,/Added calls · Decision routing 1 · Timing \+ local clock 1/);
- assert.match(latest,/Time jump 1 · Sleep context 1/);
- assert.match(latest,/Flagged criteria .*rest 1/);
  const other=env.routeUsage([{...legacy,calls:2},{...legacy,calls:2,replan:{source:'local'}},
   {...legacy,baseline:false,jev:{},answer:'No routing request · deterministic review'},
   {...legacy,baseline:false,fallback:true},{...legacy,calls:1,replan:{source:'decision'}}]);
