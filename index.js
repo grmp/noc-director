@@ -99,15 +99,14 @@ function reviewScope(c){
 async function effortOverride(c,profile,level){
  if(!level||level==='auto')return {};
  const source=c.CONNECT_API_MAP?.[profile.api]?.source||profile.api;
- if(!['custom','openrouter'].includes(source))return level==='none'?{}:{reasoning_effort:level};
+ if(!['custom','openrouter'].includes(source))return {reasoning_effort:level};
  const value=level==='min'?'minimal':level==='max'?'xhigh':level;
  const {yaml}=await import('../../../../lib.js');
  const custom=source==='custom';
  // Connection Manager resolves profile YAML after merging overrides. Finalize only
  // this payload at JSON serialization, without touching shared settings or fetch.
- return { ...(level!=='none'?{reasoning_effort:value}:{}) ,toJSON(){
+ return {reasoning_effort:value,toJSON(){
   const {toJSON,...data}=this;
-  if(level==='none')delete data.reasoning_effort;
   const params=custom?data:{...data.additional_parameters};
   const include=custom?'custom_include_body':'include_body';
   const exclude=custom?'custom_exclude_body':'exclude_body';
@@ -129,10 +128,8 @@ async function effortOverride(c,profile,level){
   const paths=Array.isArray(removed)?removed:mapping(removed)?Object.keys(removed):[removed];
   const keep=paths.filter(path=>typeof path==='string'&&path!=='reasoning_effort'&&(custom||!['reasoning','reasoning.effort'].includes(path)));
   if(custom){
-   if(level!=='none'){
-    if(!entries.length)entries.push({});
-    entries[entries.length-1].reasoning_effort=value;
-   }
+   if(!entries.length)entries.push({});
+   entries[entries.length-1].reasoning_effort=value;
   }
   else data.additional_parameters=params;
   params[include]=entries.length?JSON.stringify(entries.length===1?entries[0]:entries):'';
@@ -1850,7 +1847,7 @@ function mount(){
  field('tokens','Output tokens',[512,16000]);
  field('reasoningEffort','Thinking effort',{auto:'Auto',none:'None',min:'Minimum',low:'Low',medium:'Medium',high:'High',max:'Maximum'});
  const effortNote=document.createElement('small');
- effortNote.textContent='Auto inherits the profile. None strips reasoning parameters. Explicit levels override profile effort on OpenRouter and OpenAI-compatible Custom connections. Model support varies. The active connection path uses the global AI Response Configuration setting.';
+ effortNote.textContent='Auto inherits the profile. None and the other explicit levels override profile effort on OpenRouter and OpenAI-compatible Custom connections. Model support varies. The active connection path uses the global AI Response Configuration setting.';
  panel.append(effortNote);
  field('skip','Short turns to skip',[0,8]);
  field('history','History messages',[2,50]);

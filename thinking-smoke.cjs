@@ -171,6 +171,19 @@ async function run(){
   console.log('Test 10 PASS: missing reasoningEffort (legacy) sends no override');
  }
 
+ // --- Test 11: reasoningEffort=none is sent explicitly in both request modes ---
+ for(const stream of [false,true]){
+  let capturedPayload=null;
+  const {sandbox,c}=makeContext(async(id,msgs,limit,opts,overridePayload)=>{
+   capturedPayload=overridePayload;
+   if(stream)return async function*(){yield {text:'{"minutes":5}',state:{reasoning:''}};};
+   return {content:'{"minutes":5}'};
+  });
+  await sandbox.request(c,{profile:'p1',tokens:100,debug:false,reasoningEffort:'none'},'sys','prompt',100,null,stream?()=>{}:null);
+  assert.deepEqual(capturedPayload,{reasoning_effort:'none'});
+ }
+ console.log('Test 11 PASS: reasoningEffort=none sends reasoning_effort=none in both request modes');
+
  // JSON fixtures are a YAML subset. Simulate ST's final serialization after profile resolution.
  for(const source of ['openrouter','custom'])for(const stream of [false,true]){
   const custom=source==='custom';
@@ -183,10 +196,9 @@ async function run(){
    return {content:'OK'};
   });
   c.CONNECT_API_MAP.openai.source=source;
-  for(const [level,value] of Object.entries({auto:'high',none:undefined,min:'minimal',low:'low',medium:'medium',high:'high',max:'xhigh'})){
+  for(const [level,value] of Object.entries({auto:'high',none:'none',min:'minimal',low:'low',medium:'medium',high:'high',max:'xhigh'})){
    await sandbox.request(c,{profile:'p1',reasoningEffort:level},'sys','prompt',100,null,stream?()=>{}:null);
    assert.equal(body.reasoning_effort,value);
-   if(level==='none')assert(!Object.prototype.hasOwnProperty.call(body,'reasoning_effort'),source+' should omit inherited reasoning_effort for none');
    assert.equal(JSON.stringify(profile),original);
    if(level==='auto'){assert.deepEqual(body,{...profile,reasoning_effort:'high'});continue}
    const include=JSON.parse(custom?body.custom_include_body:body.additional_parameters.include_body);
