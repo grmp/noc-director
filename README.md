@@ -138,6 +138,8 @@ Except for per-chat Decision activation, **Dynamics**, **Current chat** and the 
 
 ## Narrator knowledge
 
+Since 3.30.0 the narrator is instructed to weave significant offscreen consequences into the first naturally connected scene. A change matters if ignoring it would affect choices, commitments, relationships, useful knowledge or stakes. For example, if two contestants privately agree to share a kitchen station, they might set out two aprons there. Others can see the aprons without knowing about the agreement. Routine chores alone need no mention. Timing and execution depend on the models. Replace the extension folder and reload SillyTavern. Existing saves and presets work unchanged.
+
 After a new story turn, open **Last Director instruction → Narrator-only world state** to inspect the JSON (spoilers). It includes all tracked people, their locations and aims where known, offscreen outcomes, witnesses, unresolved events, recent developments and commitments. Short turns and Continue reuse the previous review. A `lastKnown` entry may be outdated. The scene context identifies who is present.
 
 If two residents argued privately in the kitchen, they may still be tense at dinner. A third resident may notice tension but needs a source to know what they argued about. The narrator applies this distinction through instructions, so mistakes remain possible. The extension keeps audience scores, production deliberations and the raw card and lore reference object outside this block.

@@ -90,6 +90,8 @@ Full turns and their swipes use the saved review. Short turns, Continue and soft
 
 The shared policy requests sources and witnesses. The narrator checks each person's evidence and gives later narration priority. These are semantic instructions. Free text, especially in old saves, can omit witnesses or mix speculation with facts. Inspect the actual injection for spoilers and token cost. Test wrapper escaping, legacy mapping, absent hosts and lastKnown in smoke.cjs.
 
+In 3.30.0 both policy and sceneVoice use offscreenSignificance. Full reviews prioritize established changes in castLog and retain unresolved consequences in open. The narrator integrates relevant effects at the first natural opportunity under existing knowledge and scene gates. No new cue, trigger, schema or migration. Both fields retain their 800-character limits. Carryover and avoiding repeated reveals depend on model judgment and available history. smoke.cjs checks the shared definition and instructions.
+
 ## Turn lifecycle
 
 The scene bar simulation dot comes from `sceneState` and `refreshScene` via `data-simulation` in style.css. Match the current fingerprint first. Live review and timing checks take precedence, then fallback errors, then the saved plan’s `fast` flag or an OOC pause/clarification. Cached generations retain the original turn result. Narrator reports change the minutes independently. Live failures without a saved fallback are session-only. No new saved fields.
