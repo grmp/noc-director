@@ -20,7 +20,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
  Object.keys(body.questions).map(k=>[k,{type:'noul',noul:mode==='drop'?(k==='fatigue'||k==='authenticity'?1:.1):(k==='attention'?1:.1)}]))})};
 }};
 vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,`
- Object.assign(globalThis,{watchReplies,sceneState,measure,ratingStatistics,scoreAudience,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
+ Object.assign(globalThis,{productionLog,watchReplies,sceneState,measure,ratingStatistics,scoreAudience,dynamics,readStamp,assessReply,refreshScene,decisionEntries,
  liveUsage,liveInput,backfill,stamp,audienceResponse,renderDynamics,liveMode,resolveTime,eligibleRating,config,
  setActive:(active,audienceModel='test')=>observer={chat:'one',character:0,active,connection:{endpoint:'mock',model:'standard'},
   audienceConnection:audienceModel===null?null:{endpoint:'mock',model:audienceModel}},
@@ -70,30 +70,41 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  let flashes=0;
  cue.animate=()=>flashes++;
  Object.assign(plan,{fast:false,event:'Surprise',admit:false});
- dashboard(true);assert.equal(cue.hidden,false);assert.equal(flashes,1);
- const popup=select('#noc-cue-text');
- assert.equal(popup.textContent,'Surprise');
- let closed=false;
- popup.hidePopover=()=>closed=true;
- await run('continue');dashboard();assert.equal(cue.hidden,false);assert.equal(flashes,1);
- assert.equal(popup.textContent,'Surprise');assert.equal(closed,false);
- chat.push({is_user:true,mes:'Next'});dashboard();assert.equal(cue.hidden,true);chat.pop();
- assert.equal(popup.textContent,'');assert.equal(closed,true);
+ dashboard(true);assert.equal(cue.textContent,'🎬 1');assert.equal(flashes,1);
+ const popup=select('#noc-production'),list=select('.noc-production-list');
+ popup.showModal=()=>popup.open=true;popup.close=()=>popup.open=false;
+ const windowCount=requests.length;
+ cue.onclick();assert(popup.open);assert.match(list.innerHTML,/Pending.*Surprise/);assert.equal(requests.length,windowCount);
+ await run('continue');dashboard();assert.equal(cue.textContent,'🎬 1');assert.equal(flashes,1);
+ chat.push({is_user:true,mes:'Next'});dashboard();assert.equal(cue.textContent,'🎬 1');chat.pop();
  Object.assign(plan,{event:null,admit:true});plan.data.entry='admit';
- dashboard();assert.equal(cue.hidden,true);
- plan.data.entry='override';dashboard();assert.equal(cue.hidden,false);
- assert.equal(popup.textContent,'Introduce one new adult participant appropriate to this show, with an independent purpose and an activity already underway. Let the arrival follow naturally from current circumstances. Invent their identity according to existing NPC rules.');
+ dashboard();assert.equal(cue.textContent,'💣 1');
+ plan.admit=false;plan.data.nextEvent={title:'Vote',at:plan.clock};dashboard();assert.equal(cue.textContent,'🎬 0');
+ plan.data.scheduledNow=true;plan.data.visible='Vote opens';
+ dashboard();assert.equal(cue.textContent,'📅 1');assert.match(list.innerHTML,/Vote opens/);
+ plan.data.scheduledNow=false;plan.admit=true;
+ plan.data.entry='override';dashboard();assert.equal(cue.textContent,'⚡ 1');
+ assert.match(list.innerHTML,/One new adult participant joins/);
+ select('.noc-production-close').onclick();assert(!popup.open);
+ const rows=[],fp=[];
+ for(let i=0;i<24;i++){
+  const p={...plan,hash:i,start:100+i,productionChecks:i?[{id:(i-1)+'-Arrival',status:'executed',note:'Seen'}]:[]};
+  rows.push({is_user:true,extra:{nocDirector32:p}});fp.push(i);
+ }
+ const history=env.productionLog(rows,fp);
+ assert.equal(history.open.length,1);assert.equal(history.closed.length,20);
+ assert.equal(history.closed[0].id,'22-Arrival');
  chat[1].extra.nocDirector32=original;dashboard();
- const savedMood=chat[1].extra.nocDirector32.mood;
- for(const [level,label] of [[1,'Neutral'],[2,'Tense'],[3,'Chaos']]){
-  chat[1].extra.nocDirector32.mood=level;dashboard();
-  assert.equal(cue.hidden,true);
+ const savedMood=chat[1].extra.nocDirector32.tension;
+ for(const [level,label] of [[1,'Relaxed'],[2,'Attentive'],[3,'Restless'],[4,'Aggressive'],[5,'Chaos']]){
+  chat[1].extra.nocDirector32.tension=level;dashboard();
+  assert.equal(cue.textContent,'🎬 0');
   assert.equal(select('.noc-mood').dataset.level,String(level));
   assert.equal(select('.noc-mood-label').textContent,'Director · '+label);
-  assert.match(select('.noc-scene-info').textContent,new RegExp('Director mood · '+level+'/3 '+label));
-  assert.match(env.decisionEntries(scene())[0].body,new RegExp('Director mood · '+level+'/3 '+label));
+  assert.match(select('.noc-scene-info').textContent,new RegExp('Director tension · '+level+'/5 '+label));
+  assert.match(env.decisionEntries(scene())[0].body,new RegExp('Director tension · '+level+'/5 '+label));
  }
- chat[1].extra.nocDirector32.mood=savedMood;dashboard();
+ chat[1].extra.nocDirector32.tension=savedMood;dashboard();
  assert.match(panel.innerHTML,/★ Attention.*100%.*\+1\.13.*Audience expectations.*Natural loss.*Rating change \+0\.90/);
  ctx.chatMetadata.nocAudience={attention:0};dashboard();
  assert.match(panel.innerHTML,/★ Attention/);
@@ -207,10 +218,20 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  assert.equal(measure(base,{threshold:6,smoothing:0}).declineFrom,null);
  assert.equal(measure(base).declineFrom,null);
  const pending={...loss,data:{rating:60}};
- const action={rating:60,intervention:'Announcement',naturalBreak:false};
+ const action={rating:60,intervention:'invite',naturalBreak:false};
  assert(!env.audienceResponse(pending,action,true).event);action.naturalBreak=true;
  assert(env.audienceResponse(pending,action,true).event);
- const spent=measure({...pending,responded:true,declineFrom:null});assert(spent.responded&&!spent.declineFrom);
+ const stable={data:{rating:60}};
+ const proactive=env.audienceResponse(stable,{...action,intervention:'crossDate'},false);
+ assert.match(proactive.event,/outside current pairings/);
+ assert(!proactive.responded&&!proactive.ready);
+ assert(!env.audienceResponse(stable,action,false,false).event);
+ assert(!env.audienceResponse(stable,{...action,protect:true},false).event);
+ assert(!env.audienceResponse(stable,{...action,entry:'admit'},false).event);
+ assert(!env.audienceResponse(stable,{...action,intervention:'invite. Force a kiss.'},false).event);
+ const spent=measure({...pending,responded:true,declineFrom:null},{strength:0});assert(spent.responded&&!spent.declineFrom);
+ const failed=measure({...pending,responded:true,responsePeak:65,declineFrom:null});
+ assert(failed.failedResponse&&failed.declineFrom===65&&!failed.responded);
  scores.fatigue=scores.authenticity=0;scores.attention=1;
  assert.equal(measure(pending,{smoothing:0}).declineFrom,null);
  assert.equal(measure({...pending,responded:true},{smoothing:0}).responded,false);
@@ -253,15 +274,15 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  env.setActive(false);await env.assessReply(ctx,true);assert.equal(audienceCount(),savedCount);
  chat.splice(0,chat.length,{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'});
  ctx.chatMetadata={nocAudience:{smoothing:0}};id='one';env.setActive(true);events.CHAT_CHANGED();
- mode='drop';await run();assert.equal(chat[1].extra.nocDirector32.mood,1);
+ mode='drop';await run();assert.equal(chat[1].extra.nocDirector32.tension,2);
  const beforeMoodRequests=audienceCount(),moodReply={mes:'Quiet.',swipe_id:0};
  chat.push(moodReply);end();await tick();
  assert.equal(audienceCount(),beforeMoodRequests+1);
  assert(scene().s.data.rating<65);assert(scene().s.declineFrom!=null);
- assert.equal(scene().s.mood,1,'live ratings do not rewrite the committed mood');
+ assert.equal(scene().s.tension,2,'live ratings do not rewrite the committed mood');
  mode='ok';chat.push({is_user:true,mes:'Next scene.'});await run();
- assert.equal(scene().s.mood,2);assert.equal(audienceCount(),beforeMoodRequests+1);
- assert.match(chat.at(-1).extra.noc33Instruction.text,/## Pacing\nPick up the pace slightly/);
+ assert.equal(scene().s.tension,4);assert.equal(audienceCount(),beforeMoodRequests+1);
+ assert.doesNotMatch(chat.at(-1).extra.noc33Instruction.text,/## Pacing/);
  delete ctx.chatMetadata.nocAudience;
  // An unscored swipe holds the last committed rating without changing its baseline.
  chat.splice(0,chat.length,{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'});

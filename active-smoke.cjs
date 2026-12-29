@@ -176,7 +176,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  const reset=()=>{chat.splice(0,chat.length,...structuredClone(before))};
  await next();assert(state().fast);assert(!('reported' in state()));assert.equal(state().clock,state().start+1);
  assert.equal(simulation(),'skipped');
- assert.equal(state().mood,1,'short turns inherit the saved mood');
+ assert.equal(state().tension,2,'short turns inherit the saved mood');
  assert.equal(state().data.cast[0].name,'Sam');assert(last().input>0);
  const old=usage(),q=questions;await run('regenerate');assert.equal(usage(),old);assert.equal(questions,q);
  assert.equal(simulation(),'skipped');
@@ -209,6 +209,8 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  reset();state().checkedAt=state().clock-119;await next();
  assert(last().jev.sent,'Live ratings do not require a scheduled Director check');
  const guards=[
+  ['chaos',p=>p.tension=5,/pressure/],
+  ['aggressive',p=>{p.tension=4;p.skips=1},/pressure/],
   ['manual',()=>env.ratingRequests.add(env.ratingKey(ctx)),/Manual/],
 
   ['cast',p=>p.review=p.clock-29,/Offscreen/],
@@ -231,8 +233,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(last().calls,0);assert(state().fast);assert(last().skip);assert(last().jev.sent);
  assert.match(last().reason,/Routine minute/);
  assert.equal(state().declineFrom,74);assert.equal(state().responded,false);assert.equal(state().data.protect,true);assert.equal(state().skips,1);
- await next();assert.equal(last().calls,0);assert(state().fast);assert.equal(state().declineFrom,74);assert.equal(state().skips,2);
- await next();assert.equal(last().calls,1);assert(!state().fast);assert.match(last().reason,/limit/);assert(!last().jev.sent);
+ await next();assert.equal(last().calls,1);assert(!state().fast);assert.match(last().reason,/pressure/);assert(!last().jev.sent);
  for(const cue of ['admit','event']){
   reset();Object.assign(state(),{declineFrom:74,responded:false,admit:cue==='admit',event:cue==='event'?'Authorized event':null});
   state().data.protect=true;state().data.naturalBreak=false;
@@ -250,7 +251,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(longRequest.state.latestNarration.length,3201);
  reset();await next('offline','Fine','t'.repeat(3201));
  assert(!state().fast);assert.equal(last().calls,1);assert.match(last().reason,/fallback/);assert.match(last().reason,/long narration/);
- for(const a of [{...routine,location:.88},{...routine,relationship:.55},{...routine,ooc:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,conflict:.48}]){
+ for(const a of [{...routine,opening:.93},{...routine,location:.88},{...routine,relationship:.55},{...routine,ooc:.99},{...routine,boundary:.9},{...routine,routine:.5},{...routine,conflict:.48}]){
   reset();await next(a,'Yes','We talk.');assert.equal(last().calls,1);assert.match(usage(),/1 added/);
  }
  for(const a of ['offline','limit','timeout','json',{}, {...routine,ooc:2}]){
@@ -374,7 +375,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.equal(state().clock-state().checkedAt,106);assert.equal(state().clock-state().review,17);
  assert.equal(state().clock-state().cutSince,52);assert.equal(state().data.nextEvent.at-state().data.nextEvent.since,20);
  assert.equal(state().declineFrom,73);assert(!state().event&&!state().admit);
- assert.equal(state().mood,previous.mood,'clock-only corrections preserve mood');
+ assert.equal(state().tension,previous.tension,'clock-only corrections preserve mood');
  assert.deepEqual(state().cancelled,[2]);assert.deepEqual(state().used,[1]);
  assert(env.ratingRequests.delete(env.ratingKey(ctx)));assert.deepEqual(chat[1].extra.nocDirector32,previous);
  assert.match(log(),/Day 2 .*05:13 → Day 3 .*10:00/);assert.match(log(),/relative .*05:28 → .*10:15/);

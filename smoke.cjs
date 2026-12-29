@@ -18,7 +18,7 @@ const code=fs.readFileSync('index.js','utf8');
  }
 }
 const lots=JSON.parse(code.match(/const draws=(.*);/)[1]);
-assert.deepEqual([0,1,2,3].map(n=>lots.filter(x=>x.length===n).length),[2,7,10,1]);
+assert(lots.every(days=>[4,5].includes(days.length)&&days[0]<=3&&days.every((d,i)=>!i||d-days[i-1]>=3)));
 const scores=n=>({live:Array(8).fill(n),show:Array(8).fill(n),social:Array(8).fill(n)});
 let data={audience:scores(65),minutes:360,entry:'none',rating:60,place:'bar',here:'Selin',visible:'glass',beat:'PRIVATE tentative reaction',cut:'-',producer:'PRIVATE',game:'World game',media:'PRIVATE',fans:'PRIVATE',castLog:'World castLog',open:'World open',others:'World others',recent:'World recent'};
 data.cast=[{name:'Selin',status:'World status'}];
@@ -45,8 +45,8 @@ current.characters[0].data.character_book={entries:[{content:'PRIVATE LORE'}]};
 current.characters[0].data.description='Villa </world_reference> & {{user}}<continuity>PRIVATE';
 data.mood=3;
 let a=await run();assert(a.includes('20:35'));assert.doesNotMatch(a,/02:35|360/);assert.equal(await run('regenerate'),a);assert.equal(calls,1);
-assert.equal(chat[1].extra.nocDirector32.mood,1,'model-supplied mood is ignored');
-assert.match(a,/## Pacing\nKeep the current pace/);
+assert.equal(chat[1].extra.nocDirector32.tension,2,'model-supplied mood is ignored');
+assert.doesNotMatch(a,/## Pacing|## Production/);
 const sharedPolicy=system,defaultFormat=input.showFormat;
 const recurringActivities=/Repeat completed ones only for a current goal/;
 assert.match(system,/Before restarting a familiar activity/);
@@ -199,80 +199,69 @@ assert.match(montage,/## Scene context[\s\S]*- destination =[\s\S]*## Turn cues[
 assert.doesNotMatch(continuedTurn,/## Timing|NOC32_REPORT/);
 assert(quiet.includes('NOC32_REPORT')&&quiet.includes('Keep player choices open'));
 // Ratings alone cannot break an active scene. A recovered drop expires.
-const offer='A surprise invitation appears.';
-async function checkScene(rating,naturalBreak,entry='none'){
+const offer='One optional private invitation';
+async function checkScene(rating,naturalBreak,entry='none',move='invite'){
  data.majorResolution=true;
  data.audience=scores(rating);
  chat.push({mes:'The conversation continues.'},{is_user:true,mes:'I listen.'});
- Object.assign(data,{rating,naturalBreak,entry,intervention:offer,producer:'A sufficiently detailed private explanation.',cut:'Elsewhere by the pool.'});
+ Object.assign(data,{rating,naturalBreak,entry,intervention:move,producer:'A sufficiently detailed private explanation.',cut:'Elsewhere by the pool.'});
  return run();
 }
-assert(!(await checkScene(65,true)).includes(offer));
+assert(!(await checkScene(65,true,'none','Make Alex confess.')).includes('Make Alex confess.'));
+assert((await checkScene(65,true)).includes(offer));
+assert.equal(chat.at(-1).extra.nocDirector32.responded,false);
 assert(!(await checkScene(65,true)).includes(offer));
 const held=await checkScene(55,false,'override');
 assert(!held.includes(offer)&&!held.includes('- arrival =')&&!held.includes('optionalCut'));
-assert.equal(chat.at(-1).extra.nocDirector32.mood,2);assert.match(held,/## Pacing\nPick up the pace slightly/);
-const recovered=await checkScene(60,true);
-assert(!recovered.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,1);
+assert.equal(chat.at(-1).extra.nocDirector32.tension,4);assert.doesNotMatch(held,/## Pacing|## Production/);
+const recovered=await checkScene(60,true,'none','-');
+assert(!recovered.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.tension,1);
 const waiting=await checkScene(56,false);
-assert(!waiting.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,2);
+assert(!waiting.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.tension,3);
 const event=await checkScene(56,true);
 assert(event.includes(offer)&&!event.includes('optionalCut'));
-assert.equal(chat.at(-1).extra.nocDirector32.mood,3);assert.match(event,/## Production\n/);
-assert.match(event,/stage only the explicit authorized surprise/);
+assert.equal(chat.at(-1).extra.nocDirector32.tension,2);assert.doesNotMatch(event,/## Pacing|## Production/);
+assert.match(event,/You alone decide staging/);
 assert.equal(input.declineFrom,60);
 assert.equal(await run('regenerate'),event);
 chat.push({mes:'After the surprise.'},{is_user:true,mes:'"Yes"'});
 const inheritedMood=await run();
-assert.equal(chat.at(-1).extra.nocDirector32.fast,true);
-assert.equal(chat.at(-1).extra.nocDirector32.mood,3);
-assert.match(inheritedMood,/## Production\n/);
-assert.match(inheritedMood,/Continue the consequences/);assert(!inheritedMood.includes(offer));
+assert.equal(chat.at(-1).extra.nocDirector32.fast,false);
+assert.equal(chat.at(-1).extra.nocDirector32.tension,2);
+assert.doesNotMatch(inheritedMood,/## Pacing|## Production/);
+assert(!inheritedMood.includes(offer));
 chat.splice(-2,2);
 const aftermath=await checkScene(54,true);
-assert(!aftermath.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,2);
-assert.match(aftermath,/## Pacing\nPick up the pace slightly/);
-const renewedRecovery=await checkScene(61,true);
-assert(!renewedRecovery.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,1);
+assert(!aftermath.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.tension,5);
+assert.doesNotMatch(aftermath,/## Pacing|## Production/);
+assert.equal(chat.at(-1).extra.nocDirector32.declineFrom,56);
+const second=await checkScene(54,true,'none','priority');
+assert.equal(input.productionPressure.level,5);
+assert(second.includes('first-choice privilege')&&!second.includes('Chaos'));
+const renewedRecovery=await checkScene(61,true,'none','-');
+assert(!renewedRecovery.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.tension,1);
 const renewedEvent=await checkScene(57,true);
-assert(renewedEvent.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.mood,3);
+assert(renewedEvent.includes(offer));assert.equal(chat.at(-1).extra.nocDirector32.tension,3);
 // The previous rating is held between checks, regardless of an invented total.
 const saved=()=>chat.at(-1).extra.nocDirector32;
 async function assess(audience,minutes,majorResolution=false,protect=false){
  chat.push({mes:'The conversation continues.'},{is_user:true,mes:'I wait.'});
- Object.assign(data,{audience,minutes,majorResolution,protect,naturalBreak:true,rating:1,entry:'none'});
+ Object.assign(data,{intervention:"-",audience,minutes,majorResolution,protect,naturalBreak:true,rating:1,entry:'none'});
  const msg=await run();
  assert(!msg.includes('audience')&&!msg.includes('majorResolution'));
  return msg;
 }
 const {ratingLabel,ratingDetails}=vm.runInNewContext(code.slice(code.indexOf('function time('),code.indexOf('function opening('))+code.slice(code.indexOf('function ratingLabel('),code.indexOf('function rate('))+';({ratingLabel,ratingDetails})');
-const {directorMood,moodLevel,moodName,moodSummary,moodBrief}=vm.runInNewContext(
+const {directorMood,moodLevel,moodName,moodSummary}=vm.runInNewContext(
  code.slice(code.indexOf('const moodNames='),code.indexOf('// The narrator owns'))+
- ';({directorMood,moodLevel,moodName,moodSummary,moodBrief})');
-const moodBase={fast:false,data:{protect:false,naturalBreak:false,entry:'none'}};
-const moodSurprise={...moodBase,event:'Surprise',data:{...moodBase.data,naturalBreak:true}};
-assert.equal(directorMood(moodBase),1);
-assert.equal(directorMood({...moodBase,declineFrom:65}),2);
-assert.equal(directorMood({...moodBase,responded:true}),2);
-assert.equal(directorMood(moodSurprise),3);
-assert.equal(directorMood({...moodSurprise,fast:true}),1);
-assert.equal(directorMood({...moodSurprise,data:{...moodSurprise.data,protect:true}}),1);
-assert.equal(directorMood({...moodSurprise,data:{...moodSurprise.data,naturalBreak:false}}),1);
-assert.equal(directorMood({...moodSurprise,declineFrom:65,data:{...moodSurprise.data,naturalBreak:false}}),2);
-const moodOverride={...moodBase,admit:true,data:{...moodBase.data,entry:'override',naturalBreak:true}};
-assert.equal(directorMood(moodOverride),3);
-assert.equal(directorMood({...moodOverride,data:{...moodOverride.data,entry:'admit'}}),1);
-assert.equal(moodLevel(null),1);assert.equal(moodLevel({mood:0}),1);assert.equal(moodLevel({mood:4}),1);
-assert.equal(moodLevel({mood:2}),2);assert.equal(moodName({mood:3}),'Chaos');
-assert.equal(moodSummary({mood:2}),'Slightly faster pacing');
-assert.equal(moodSummary({mood:3}),'Explicit production cues only');
-assert.match(moodBrief({mood:1,data:{protect:false}}),/^## Pacing\nKeep the current pace/);
-const tenseBrief=moodBrief({mood:2,data:{protect:false}});
-assert.equal(tenseBrief,'## Pacing\nPick up the pace slightly.');assert(!tenseBrief.includes('declineFrom'));
-assert.match(moodBrief({...moodSurprise,mood:3}),/stage only the explicit authorized surprise/);
-const continuedMood=moodBrief({...moodSurprise,mood:3,fast:true});
-assert.match(continuedMood,/Continue the consequences/);assert(!continuedMood.includes('stage only'));
-assert.equal(moodBrief({...moodSurprise,mood:3,data:{...moodSurprise.data,protect:true}}),'');
+ ';({directorMood,moodLevel,moodName,moodSummary})');
+assert.equal(moodLevel({mood:3}),2);
+for(const [delta,expected] of [[6,1],[1,2],[0,2],[-2,3],[-5,4]]){
+ assert.equal(directorMood({audienceResult:{delta}}),expected);
+}
+assert.equal(directorMood({failedResponse:true,data:{protect:true}}),5);
+assert.equal(directorMood({data:{pressureSignals:['deadline','friction']}}),4);
+assert.equal(moodName({tension:5}),'Chaos');
 assert.equal(ratingLabel(null),'Rating 65/100 ➡️');
 assert.equal(ratingLabel(saved()),'Rating 57/100 📉 (-4)');
 const oldCheck=saved().checkedAt;
@@ -430,10 +419,12 @@ assert.deepEqual(saved().data.cast.at(-1),{...cast[0],lastKnown:true});
 assert.equal(saved().data.rating,20);
 days.value='1, 5';await apply.onclick();
 data.cast=cast;
+chat.splice(0,chat.length,{mes:'12:00 | Day #5'});
 const arrival=await checkScene(30,true,'admit');
-assert.match(arrival,/Introduce one new adult participant appropriate to this show, with an independent purpose and an activity already underway/);
+assert.match(arrival,/One new adult participant joins the show. Identity and introduction belong to the narrator./);
 assert(!showSpecific.test(system+arrival));
 assert.deepEqual(input.plan.dates,[1,5]);
+assert.deepEqual(saved().used,[5],'a missed day 1 does not block day 5');
 assert.equal(saved().data.cast.length,cast.length);
 data.cast=[cast[0],cast[0]];
 assert.match(await checkScene(35,true),/You narrate this reality show[\s\S]*Studio bake-off[\s\S]*lastConfirmedTime/);
@@ -468,7 +459,7 @@ const cachedCount=calls;
 const legacyCached=await run('regenerate');
 assert.match(legacyCached,/V\/T J\/N K\/E M\/R S\/L/);
 assert.deepEqual(worldOf(legacyCached).cast,[{name:'Vale',status:coded.data.V},{name:'Jada',status:coded.data.J}]);
-assert.match(legacyCached,/## Pacing\nKeep the current pace/);
+assert.doesNotMatch(legacyCached,/## Pacing|## Production/);
 assert(!('mood' in coded));
 assert.equal(calls,cachedCount);
 await preview(current,{history:10,npcs:30,tokens:2100});
@@ -807,12 +798,39 @@ Object.assign(data,{minutes:120,transition:'scene',majorResolution:false,audienc
 delete data.clockCorrection;
 await run();
 const reversalPlan=saved();
-assert.equal(reversalPlan.assessment,'120 min');assert.equal(reversalPlan.mood,2);
-assert.equal(reversalPlan.beforeCheck.mood,1);
+assert.equal(reversalPlan.assessment,'120 min');assert.equal(reversalPlan.tension,3);
+assert.equal(reversalPlan.beforeCheck.tension,2);
 chat.push({mes:'Brief. <!-- NOC32_REPORT {"elapsedMinutes":1} -->'});
 const reversedMood=await run('continue');
-assert.match(reversedMood,/## Pacing\nKeep the current pace/);
-assert.doesNotMatch(reversedMood,/## Pacing\nPick up the pace slightly/);
-assert.equal(reversalPlan.mood,2,'Continue leaves the saved plan unchanged');
+assert.doesNotMatch(reversedMood,/## Pacing|## Production/);
+
+assert.equal(reversalPlan.tension,3,'Continue leaves the saved plan unchanged');
+chat.push({is_user:true,mes:'I look around.'});
+Object.assign(data,{scheduledNow:true,visible:'Voting opens.',intervention:'invite',naturalBreak:true,
+ pressureSignals:['deadline','deadline','ineffective','bogus'],minutes:1,audience:scores(65)});
+const scheduled=await run();
+assert.equal(saved().data.scheduledNow,true);
+assert.deepEqual(saved().data.pressureSignals,['deadline','ineffective']);
+assert(!saved().event&&scheduled.includes('Voting opens.'));
+assert.doesNotMatch(scheduled,/pressureSignals|productionPressure|ineffective|Aggressive|optional private invitation/);
+assert.equal(saved().tension,4);
+const moveIndex=chat.length-1;
+Object.assign(data,{scheduledNow:false,visible:'-',intervention:'-',pressureSignals:[],naturalBreak:false});
+chat.push({mes:'A ballot appears.'},{is_user:true,mes:'I wait.'});
+await run();
+const idCheck=input.openProduction.find(x=>x.type==='Scheduled').id;
+assert.equal(idCheck,moveIndex+'-Scheduled');
+for(const status of ['progress','deferred','executed']){
+ data.productionChecks=[{id:idCheck,status,note:'PRIVATE EVIDENCE'},{id:'invalid',status,note:'wrong item'}];
+ chat.push({mes:'A vote is announced.'},{is_user:true,mes:'I wait.'});
+ const sent=await run();
+ assert(!sent.includes('PRIVATE EVIDENCE'));
+ assert.equal(saved().productionChecks.length,1);
+ assert.equal(saved().productionChecks[0].status,status);
+}
+chat.push({mes:'The vote ends.'},{is_user:true,mes:'I wait.'});
+await run();assert.equal(input.openProduction.length,0);
+chat[moveIndex+1].mes='No vote yet.';
+await run();assert.equal(input.openProduction[0].status,'pending');
 console.log('PASS. Expected warnings for negative cases.');
 })().catch(e=>{console.error(e);process.exitCode=1});

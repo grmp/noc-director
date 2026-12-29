@@ -411,8 +411,8 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
-const releaseVersion='3.30.0';
-const filterVersion=7;
+const releaseVersion='3.33.0';
+const filterVersion=8;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
 const filterJudgments={
@@ -446,6 +446,9 @@ const filterJudgments={
  relationship:['Relationship changed','Does a relationship materially change here?',
   'A meaningful new level of trust, intimacy, rejection or alliance.',
   'Friendly talk, flirting or growing chemistry without a turning point.'],
+ opening:['Production opening','Is there now a natural opening for an external offer without interrupting an unresolved or compelling moment?',
+  'An exchange has settled and participants are available even if the group and activity remain unchanged.',
+  'A conversational pause, ongoing intimacy, unresolved exchange or rest leaves no opening.'],
  production:['Show event or obligation','Does a show event or production obligation become active?',
   'An event, rule, vote or deadline is realized or announced, or an applicable obligation is started or conflicts with the action.',
   'A passing mention, future plan or countdown alone.']
@@ -630,7 +633,8 @@ function requiredReview(prior,plan,base,cutSince,o,manual,gap,retrying,adjacent,
  if(base+1-prior.review>=o.npcs)return 'Offscreen activity check due';
  if(!prior.data.protect&&base+1-cutSince>=90)return 'Cutaway review due';
  // Protected declines may finish through bounded routine reuse; arrivals and events never bypass review.
- if(prior.admit||prior.event||(prior.declineFrom!=null&&!prior.data.protect))return 'Arrival, intervention or pending decline';
+ if(prior.admit||prior.event||prior.data.scheduledNow||(prior.declineFrom!=null&&!prior.data.protect))return 'Arrival, intervention or pending decline';
+ if(pressureReview(prior))return 'Production pressure';
  if(prior.data.transition!=='scene'||prior.data.naturalBreak)return 'Transition or scene boundary';
  if(!(prior.skips<o.skip)||2*(prior.skips+1)+1>o.history)return 'Reuse or history limit';
  if(/<!--\s*(?:new|update) character start/i.test(rows.at(-2)?.mes||''))return 'Narrator cast update';
@@ -740,7 +744,7 @@ function renderInspector(bar){
   const result=[
    ['Interceptor',t.called?'Called':'Not observed'],['Director request',t.started?'Called':'Not observed'],
    ['Director response',t.elapsed!=null?t.elapsed+' ms':'Not observed'],['Validation',t.validation],
-   ['Audience',t.audience],['Director mood',t.mood],['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
+   ['Audience',t.audience],['Director tension',t.mood],['State update',t.mode],['Narrator injection',t.injection?'Inserted':'Not observed'],
    ['Pre-send prompt',t.prompt],['Narrator reply',t.reply]
   ];
   if(t.decision)result.push([t.route?'Active filter':'Decision observer',t.decision]);
@@ -827,9 +831,11 @@ function sceneState(c){
  if(source.missing)status=missingTime;
  else if(source.recovered)status=status.replace('Opening values','Saved clock').replace('Previous state','Saved clock');
  const plan=current&&i===idx&&user.extra[memo];
- const intervention=plan&&!plan.fast
-  ?plan.event||(plan.admit&&plan.data.entry==='override'?arrivalInstruction:'') :'';
- return {intervention,rows,fp,turn,s:state,source,instruction:current?.text,simulation,status};
+ const active=plan&&!plan.fast&&!plan.correction?.only;
+ const intervention=active?(plan.event||(plan.data.narratorInstruction!=='-'&&plan.data.narratorInstruction)||(plan.admit?arrivalInstruction:plan.data.scheduledNow?plan.data.visible:'')):'';
+ const icon=!intervention?'':plan.admit?(plan.data.entry==='override'?'⚡':'💣'):
+  plan.event?(moodLevel(plan)===5?'⚡':'🎬'):plan.data.scheduledNow?'📅':'🎬';
+ return {intervention,icon,rows,fp,turn,s:state,source,instruction:current?.text,simulation,status};
 }
 // Reconstruct authorized cues from the saved plan. Only the selected report
 // can confirm a cutaway or correct elapsed time and the resulting rating.
@@ -1013,7 +1019,7 @@ function decisionEntries({rows,fp,turn}){
     actual.invalidReport?'invalid report, plan retained':'no timing report'));
    lines.push('Rating · '+(actual.data.rating??'—')+' · '+(actual.assessment||'no assessment recorded')+
     (actual.assessment==='Between checks'&&plan.assessment==='120 min'?' · scheduled check reversed after timing correction':''));
-   lines.push('Director mood · '+moodLevel(actual)+'/3 '+moodName(actual)+' · '+moodSummary(actual));
+   lines.push('Director tension · '+moodLevel(actual)+'/5 '+moodName(actual)+' · '+moodSummary(actual));
    const info=audienceInfo(selectedRating(rows,i));
    if(info)lines.push(info);
    if(['Manual','Major event','120 min','Strong shift'].includes(actual.assessment)&&actual.audienceResult){
@@ -1023,14 +1029,14 @@ function decisionEntries({rows,fp,turn}){
    if(!plan.fast&&!plan.correction?.only){
     const block=a.protect?'scene protected':!a.naturalBreak?'no natural break':'';
     lines.push('Scene · '+(block||'natural break'));
-    const production=plan.event?'Intervention authorized · '+plan.event:
+    const production=a.scheduledNow?'Scheduled event cue sent':plan.event?'Intervention authorized · '+plan.event:
      plan.admit?'Arrival authorized · '+a.entry:
      plan.declineFrom!=null?'Decline pending · '+(block||'no intervention approved'):
      plan.responded?'Already responded to the decline':
      'No discretionary intervention authorized';
     lines.push('Production · '+production);
     if(a.entry==='cancel')lines.push('Arrival cancelled');
-    const cut=block||((plan.event||plan.admit)?'production cue takes priority':
+    const cut=block||((plan.event||plan.admit||a.scheduledNow)?'production cue takes priority':
      plan.clock-plan.cutSince>=90?'requested after 90+ min':a.cut&&a.cut!=='-'?'optional suggestion':'no suggestion');
     lines.push('Cutaway · '+cut);
     if(a.producer&&a.producer!=='-')lines.push('Producer note · '+a.producer);
@@ -1273,9 +1279,10 @@ function measure(plan,clock,scores,settings){
  const total=(channels.live+channels.show+channels.social)/3;
  const last=plan.breakdown?.totalExact??(previous?(previous.live+previous.show+previous.social)/3:from);
  const rating=Math.round(total),responded=!!plan.responded&&total<=last;
- const peak=plan.responded?total:Math.max(plan.peak??plan.declineFrom??last,total);
- const declineFrom=!responded&&peak-total>=settings.threshold-1e-9?peak:null;
- return {rating,peak,impulses,responded,declineFrom,checkedAt:clock,assessment:'Live audience',
+ const peak=plan.responded?(responded?(plan.responsePeak??last):total):Math.max(plan.peak??plan.declineFrom??last,total);
+ const declineFrom=peak-total>=settings.threshold-1e-9?peak:null;
+ const failedResponse=total<=last&&(!!plan.failedResponse||!!plan.responded&&declineFrom!=null);
+ return {rating,peak,responsePeak:responded&&declineFrom==null?peak:null,impulses,responded:responded&&declineFrom==null,failedResponse,declineFrom,checkedAt:clock,assessment:'Live audience',
   breakdown:{channels,totalExact:total,total:rating},audienceResult:{from,delta:rounded(total-last),changes,trigger:'Live audience',
    reason:'Selected narration · '+(Object.keys(factors).filter((k,i)=>contributions.live.points[i]!==0).join(', ')||'no clear signal')}};
 }
@@ -1504,6 +1511,69 @@ function renderDynamics(bar,c,enabled){
  menu.querySelector('[role=status]').textContent=enabled?'This chat · applies to the next rating':'Requires Active review filter';
 }
 
+// Rebuild from matching plans only. A changed swipe invalidates later assessments.
+const productionOpen=item=>['pending','progress','deferred'].includes(item.status);
+function productionLog(rows,fp,end=rows.length){
+ const items=new Map();
+ let offset=0;
+ for(let i=0;i<end;i++){
+  const p=rows[i].is_user&&rows[i].extra?.[memo];
+  if(!p||p.hash!==fp[i]||p.fast)continue;
+  if(p.correction)offset+=p.start-p.correction.from;
+  if(!Array.isArray(p.productionChecks)||p.correction?.only)continue;
+  for(const check of p.productionChecks){
+   const item=items.get(check?.id);
+   if(item&&productionOpen(item)&&Object.hasOwn(productionLabels,check.status))
+    Object.assign(item,{status:check.status,note:check.note,checked:p.start,reviewIndex:i,endAge:p.start-item.start-offset+item.offset});
+  }
+  const a=p.data,manual=a.narratorInstruction&&a.narratorInstruction!=='-';
+  const add=(type,icon,text)=> {
+   if(text&&text!=='-'){
+    const id=i+'-'+type;
+    items.set(id,{id,type,icon,text,start:p.start,offset,status:'pending'});
+   }
+  };
+  if(manual)add('Manual',p.admit?'💣':'🎬',a.narratorInstruction);
+  if(p.admit&&!manual)add('Arrival',a.entry==='override'?'⚡':'💣',arrivalInstruction);
+  if(p.event)add('Offer',moodLevel(p)===5?'⚡':'🎬',p.event);
+  if(a.scheduledNow)add('Scheduled','📅',a.visible);
+ }
+ const all=[...items.values()].reverse();
+ return {offset,open:all.filter(productionOpen),closed:all.filter(x=>!productionOpen(x)).sort((a,b)=>b.reviewIndex-a.reviewIndex).slice(0,20)};
+}
+function productionWindow(bar,scene,clock,key){
+ const log=productionLog(scene.rows,scene.fp);
+ const button=bar.querySelector('.noc-intervention'),dialog=bar.querySelector('#noc-production');
+ if(dialog.dataset.chat!==key){
+  if(dialog.open)dialog.close();
+  const body=bar.querySelector('.noc-production-list');
+  body.innerHTML='';body.rendered='';
+ }
+ dialog.dataset.chat=key;
+ button.textContent=(scene.icon||'🎬')+' '+log.open.length;
+ button.title='Production · '+log.open.length+' open';
+ button.setAttribute?.('aria-label',button.title);
+ const render=()=>{
+  const body=bar.querySelector('.noc-production-list');
+  const stamp=t=>'Day '+time(t).day+' · '+time(t).stamp.slice(11);
+  const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const section=(title,items)=>'<h4>'+title+' · '+items.length+'</h4>'+ (items.map(x=>{
+   const elapsed=Math.max(0,x.endAge!=null&&!productionOpen(x)?x.endAge:(clock??x.start)-x.start-log.offset+x.offset);
+   return '<details><summary><span>'+x.icon+' '+x.type+' · '+stamp(x.start)+'</span><b data-status="'+x.status+'">'+productionLabels[x.status]+'</b><small>'+esc(x.text)+'</small></summary>'+
+    '<article><strong>Original cue</strong><p>'+esc(x.text)+'</p>Last review · '+(x.checked==null?'Awaiting review':stamp(x.checked))+
+    ' · '+elapsed+' min elapsed<p>'+esc(x.note||'No assessment yet.')+'</p></article></details>';
+  }).join('')||'<p>No entries yet.</p>');
+  const html=section('Open',log.open)+section('History · latest 20',log.closed);
+  if(body.rendered!==html){
+   body.innerHTML=html;
+   body.rendered=html;
+  }
+ };
+ button.onclick=()=>{render();dialog.showModal()};
+ bar.querySelector('.noc-production-close').onclick=()=>dialog.close();
+ if(dialog.open)render();
+}
+
 function refreshScene(flash=false){
  if(typeof document==='undefined')return;
  const chat=document.querySelector('#chat');
@@ -1522,11 +1592,14 @@ function refreshScene(flash=false){
     <div class="noc-rating">
      <button type="button" class="noc-rate-head noc-disclosure" aria-expanded="false" aria-controls="noc-rating-panel">
       <strong class="noc-score"></strong><span class="noc-spinner" hidden role="status" aria-label="Updating rating"></span><span class="noc-trend"></span>
-      <span class="noc-mood" data-level="1" role="img" aria-label="Director mood: Neutral, level 1 of 3"><span class="noc-mood-label">Director · Neutral</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i></span></span>
+      <span class="noc-mood" data-level="2" role="img" aria-label="Director tension: Attentive, level 2 of 5"><span class="noc-mood-label">Director · Attentive</span><span class="noc-mood-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span>
       <span class="noc-rating-notice" hidden></span>
      </button>
-     <button type="button" class="noc-intervention" hidden popovertarget="noc-cue-text" aria-label="Show Director intervention" title="Show Director intervention"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 10h20v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM1 6l5-1 3 3-7 1.5zm7-1.5 5-1 3 3-5 1zm7-1.5 5-1 1 3.5-3 .6z"/></svg></button>
-     <div id="noc-cue-text" popover="auto"></div>
+     <button type="button" class="noc-intervention" aria-haspopup="dialog" aria-controls="noc-production">🎬 0</button>
+     <dialog id="noc-production" aria-labelledby="noc-production-title">
+      <header><h3 id="noc-production-title">Production</h3><button type="button" class="noc-production-close" autofocus>Close</button></header>
+      <div class="noc-production-list"></div>
+     </dialog>
     </div>
     <button type="button" class="noc-event noc-disclosure" aria-expanded="false" aria-controls="noc-event-panel">
      <strong class="noc-event-title"></strong><span class="noc-countdown"></span>
@@ -1692,25 +1765,19 @@ function refreshScene(flash=false){
  const trend=set('trend',delta==null?'Initial':delta>0?'↑ +'+delta:delta<0?'↓ '+delta:'→ Steady');
  trend.dataset.dir=delta==null?'none':delta>0?'up':delta<0?'down':'flat';
  const cue=bar.querySelector('.noc-intervention');
- const popup=bar.querySelector('#noc-cue-text');
- const message=scene.intervention.replace(/[{}]/g,c=>c==='{'?'(':')');
- if(popup.textContent!==message){
-  popup.hidePopover?.();
-  popup.textContent=message;
- }
- cue.hidden=!message;
+ productionWindow(bar,scene,clock,directionKey);
  if(flash===true&&scene.intervention&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   cue.animate?.([{filter:'brightness(1)'},{filter:'brightness(1.7) drop-shadow(0 0 5px orange)'},{filter:'brightness(1)'}],850);
  const mood=bar.querySelector('.noc-mood'),level=moodLevel(state);
  mood.dataset.level=String(level);
  mood.title=moodSummary(state);
- mood.setAttribute?.('aria-label','Director mood: '+moodName(state)+', level '+level+' of 3');
+ mood.setAttribute?.('aria-label','Director tension: '+moodName(state)+', level '+level+' of 5');
  set('mood-label','Director · '+moodName(state));
  const notice=ratingError?'Rating held':!online&&queued?'Rating queued':'';
  set('rating-notice',notice).hidden=!notice;
  const rating=bar.querySelector('.noc-rate-head');
  const ratingLabel=['Rating '+(state?.data.rating??65)+'/100',trend.textContent,
-  'Director mood: '+moodName(state)+', level '+level+' of 3',busy?'Updating rating':notice,'Rating tools'].filter(Boolean).join(' · ');
+  'Director tension: '+moodName(state)+', level '+level+' of 5',busy?'Updating rating':notice,'Rating tools'].filter(Boolean).join(' · ');
  rating.title=ratingLabel;
  rating.setAttribute?.('aria-label',ratingLabel);
  const indicator=set('more',scene.source.missing?'Clock unknown':turn?'#'+turn:'Details');
@@ -1723,7 +1790,7 @@ function refreshScene(flash=false){
  set('scene-info',[
   'Location · '+location,'Nearby · '+nearby,'Next major event · '+targetLabel,
   online?'Live rating · after narration':'Scheduled rating check · '+(check?check+' min remaining':'Due'),
-  'Director mood · '+moodLevel(state)+'/3 '+moodName(state)+' · '+moodSummary(state),
+  'Director tension · '+moodLevel(state)+'/5 '+moodName(state)+' · '+moodSummary(state),
   'Cutaway timer · '+(state?.cutSince==null?'Not started':(clock-state.cutSince)+' min')
  ].join('\n'));
  bar.querySelector('#noc-audience div').textContent=[online&&!state?.audienceResult?'Waiting for completed narration':ratingDetails(state),audienceInfo(entry)].filter(Boolean).join('\n');
@@ -1770,7 +1837,7 @@ async function previewShow(c,o){
   const prior=reviewState(s.data,s.showKey===format.key);
   const scope=reviewScope(c);
   const background=await privateContext(c);
-  const payload={privateContext:background,...reviewInput(format,o,true),playerDirection:null,audienceMode:liveMode(c)?"live":"director",plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
+  const payload={privateContext:background,...reviewInput(format,o,true),productionPressure:productionPressure(s),playerDirection:null,audienceMode:liveMode(c)?"live":"director",plan:planFor(format,s.seed,rows,c.characters[c.characterId]?.data?.extensions?.noc32),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastAudienceResult:s.audienceResult,lastAudienceCheck:time(s.checkedAt??s.clock),now:time(s.clock),prior,lastReview:time(s.review),usedDays:s.used,cancelledDays:s.cancelled||[],history:historyFor(rows,o)};
   payload.previewTask='Return the full current scene and cast review, including established hosts. Use scene with zero minutes. No pause.';
   const current=SillyTavern.getContext();
   if(current.getCurrentChatId()!==id||current.characterId!==character||!target(current)||show(current).key!==format.key)throw problem('Chat or show changed.');
@@ -1926,7 +1993,7 @@ function mount(){
   if(!view.s&&view.source.recovered)return JSON.stringify({now:time(view.source.clock),status:'Saved clock only'},null,2);
   if(view.source.missing)throw problem(missingTime);
   const {s}=snapshot(c);return JSON.stringify({now:time(s.clock),cutawayMinutes:s.clock-(s.cutSince??s.clock),lastReview:time(s.review),lastAudienceCheck:time(s.checkedAt??s.clock),audience:s.breakdown,lastAudienceResult:s.audienceResult,...s.data,
-   directorMood:{level:moodLevel(s),label:moodName(s),summary:moodSummary(s)}},null,2);
+   directorTension:{level:moodLevel(s),label:moodName(s),summary:moodSummary(s)}},null,2);
  });
  button('Clear display',()=> '');
  root.append(out);
@@ -1960,6 +2027,17 @@ a show task or a player request. Otherwise let the character act on their curren
 or respond to the conversation. A profession or habit alone is insufficient reason to repeat an activity.`;
 const offscreenSignificance=`An offscreen outcome is significant if ignoring it would materially change someone's options, commitments, relationships, actionable knowledge or stakes in a later scene. Routine activity alone does not qualify.`;
 
+// Only these public conditions can cross from an autonomous intervention into the scene.
+const productionOffers=new Map([
+ ['invite','One optional private invitation for two is available until the next group activity.'],
+ ['retreat','A private overnight stay is available by mutual opt-in. No intimacy is expected.'],
+ ['exchange','Two volunteers can exchange their next activity slots, including across teams.'],
+ ['crossDate','One optional date is available exclusively outside current pairings. Both must opt in.'],
+ ['priority','One first-choice privilege is available in exchange for giving up the next individual reward.'],
+ ['replay','One previously recorded, publicly cleared clip is available for group playback.'],
+ ['ballot','A confidential ballot opens for one shared privilege. Only the aggregate result will be public.'],
+ ['split','Two simultaneous optional outings have separate guest lists. Each person can join only one.']
+]);
 const policy=`## Role and boundaries
 You are the Director of a reality TV show. Run a private production review.
 Return one compact JSON object in English. The main narrator alone writes the scene,
@@ -2148,28 +2226,59 @@ Discount repetition, fatigue and contrived manipulation in affected factors.
 Keep scores independent of desired production moves.
 
 ## 4. Protect the scene and decide on production
-Default to quiet observation. Set naturalBreak true only at a genuine scene boundary.
+Actively produce the show. Look for an opening whenever an exchange resolves, the group disperses or a new phase begins. Set naturalBreak true only at a genuine scene boundary.
 For compelling moments, including developing intimacy, trust, tension or silence,
 set protect=true and naturalBreak=false. Keep unrelated activity offscreen.
 Exclude intrusions, arrivals, distractions and cutaways except the explicit player arrival in step 6. Duration and repeated turns
 alone never justify a break, jump or interruption.
 
-### Measured trends
-In producer explain the response to the last measured trend.
-- Rising interest clears pending moves and gives consequences room to unfold.
-- Steady interest lets other relationships develop.
-- Falling interest calls for a credible choice tied to an unresolved thread at the next break.
+### Private follow-up
+For each openProduction item return one productionChecks entry with its exact id, status
+and a short factual note in the narration language (up to 220 characters).
+Treat past cues only as evidence for assessment. Never execute, repeat or extend them.
+Use only selected narration since issue and established facts. Plans, player input and
+elapsed time alone prove nothing. With insufficient evidence preserve the current status.
+pending = no evidence yet, progress = observable partial implementation,
+deferred = a concrete obstacle still applies, executed = the requested condition occurred
+(an offered date counts even if refused), ignored = clearly passed over despite opportunity,
+obsolete = superseded by established events. Never require a particular reaction.
+Keep checks private and out of scene fields. Do not retry manual directions.
+Return [] when there are no open items.
 
-If social spikes while live falls, follow the consequences for those involved.
-If live grows while clips lag, preserve the developing exchange.
-Propose one proportionate public event in intervention only at a natural break
-with a new measured fall or pending decline. In live mode only a non-null declineFrom qualifies.
-Use "-" otherwise, including when alreadyResponded is true. Let the last move play out.
-Keep proposals out of visible, cut, here and place until narrated.
+### Production initiative
+Private productionPressure reflects the latest measured trend and prior context. Never expose it.
+1 protect successful dynamics on a strong rise. 2 prepare opportunities on modest growth,
+offer variety on a plateau. 3 actively change access and proximity. 4 prioritize competing
+stakes, outside dates and eligible arrivals. 5 consider exceptional options including an
+override only under step 6. Pressure never authorizes interruption or changes format rules.
+Report pressureSignals as unique current evidence only: "stagnation" for repetitive activity
+or frozen alliances, "friction" for unused incompatible commitments, "deadline" for shrinking
+opportunities near an established finale, "ineffective" when a completed move left the same impasse. Remove resolved signals. Explain evidence in producer.
+Set scheduledNow true only when visible supplies public conditions for a scheduled show event
+actually starting now. Never infer this from a countdown. Do not stack an offer or arrival.
+At levels 2–5 default to ONE consequential opportunity at a genuine opening if the format allows it.
+Use a due commitment or eligible arrival first. Otherwise choose an intervention even with
+steady, modestly rising or unmeasured interest. Hold if the last move is still unfolding, the group
+is resting, the turn includes explicit OOC or playerDirection, or no credible opportunity fits. Never stack moves.
+Vary the mechanism. In producer privately identify the concrete opening or reason to hold.
+After an arrival or intervention, reserve the next review for consequences. Use history and prior to check what actually played out. Never repeat an unanswered offer.
 
-Vary optional events to fit the format. Leave acceptance open. Use established choices and evidence.
-Never invent relationships. Production can misjudge or revise rules with motive, logistics and cost,
-within law, safety and voluntary consent.
+Start by changing access or proximity. In dating shows create real opportunities for
+attraction and voluntary privacy. When alliances settle or safer offers stop changing options,
+raise the cost of a choice. Put scarce privileges in competition, open a date outside
+existing pairs or make verified footage available. Go straight to a disruptive option
+when incompatible promises or a measured decline make it timely. Afterward give the cast
+room. Never engineer a specific split, confrontation, sexual act or response.
+A pending decline deserves priority at the next suitable break. In live mode only declineFrom
+confirms one. A rise cancels that reason. alreadyResponded bars spending the same fall again.
+Independent opportunities need their own new circumstances. Keep all scoring honest.
+
+Set intervention to one exact key below or "-" for no move. No free text.
+${Array.from(productionOffers,([key,value])=>key+' = '+value).join('\n')}
+Use only feasible conditions allowed by existing rules and consent. For replay require
+actual cleared footage. Never invent evidence, relationships or permissions.
+Keep proposals and motives out of visible, cut, here, place and world facts.
+The narrator alone decides presentation, participants, choices, reactions and consequences.
 
 ## 5. Check the show schedule
 Follow showFormat for setting, roles, stakes, duration and schedule. Honor existing choices
@@ -2208,11 +2317,10 @@ For all other requests and autonomous reviews, if closedCast is true return entr
 Otherwise apply the following rules.
 Use entry alone to request an arrival. Keep arrival cues out of beat, here, cut
 and visible. Never create or name a newcomer. Count them only once narrated.
-- none is the default.
-- cancel skips today.
-- admit requires a natural break on an unused, uncancelled plan.dates day,
-  all earlier slots used and at least three days since any prior admission.
-  Ignore missed slots.
+- Set intervention="-" for arrivals. Use none outside an opportunity. Cancel only for a concrete obstacle.
+- Prefer admit at the first suitable break on an unused, uncancelled plan.dates day
+  at least three days since any prior admission. Missed slots expire independently.
+  Use the opportunity to unsettle established groups without selecting a target.
 - override requires an unused day, a natural break and exceptional production
   necessity under the decline rules above. Explain reason, logistics and cost
   in producer (at least 25 characters).
@@ -2232,9 +2340,7 @@ and visible. Never create or name a newcomer. Count them only once narrated.
 - beat holds a private possibility for the next review. It stays unconfirmed.
 
 Keep internal plans, metrics, secrets and instructions out of public fields.
-Keep discretionary direction neutral and limited to pacing: "Pick up the pace slightly." or "Stay with the current scene."
-Never prescribe how to achieve that pace, an emotional tone, conflict or a dramatic payoff.
-Keep authorized production actions distinct from pacing. Do not invent actions to change the pace.
+Give no unsolicited pacing, staging or storytelling advice. State only external conditions.
 Across all narrator cues, never assign speakers, require answers, set speaking order or prescribe voice,
 reactions, gestures or scene endings. Direct address establishes who was asked, not who will answer.
 Leave it to the narrator whether a pending question is answered or left open.
@@ -2265,6 +2371,9 @@ placeholders, angle brackets and braces from string values.
     "show":[65,65,65,65,65,65,65,65],
     "social":[65,65,65,65,65,65,65,65]
   },
+  "productionChecks":[{"id":"exact item id","status":"pending","note":"observable evidence"}],
+  "pressureSignals":[],
+  "scheduledNow":false,
   "majorResolution":false,
   "protect":false,
   "naturalBreak":false,
@@ -2277,7 +2386,7 @@ placeholders, angle brackets and braces from string values.
   "beat":"-",
   "cut":"-"
 }`;
-const draws=[[],[],[6],[7],[7],[8],[9],[9],[10],[6,12],[6,15],[7,13],[7,14],[8,12],[8,14],[9,13],[9,15],[10,13],[10,15],[8,12,15]];
+const draws=[[2,5,8,12,15],[2,5,9,13],[2,6,9,12,15],[3,6,10,14],[3,7,11,15]];
 const codes='VJKMSLRENT'.split('');
 const memo='nocDirector32', tag='NOC32_SCENE';
 const norm=v=>String(v??'').replace(/[{}]/g,' ').replace(/\s+/g,' ').trim();
@@ -2319,7 +2428,7 @@ function planFor(format,seed,rows,opt){
   const previous=rows.findLast(r=>r.is_user&&r.extra?.[memo]?.seed&&!r.extra[memo].seed.custom);
   seed=previous?.extra[memo].seed;
  }
- const dates=seed&&!seed.custom?seed.dates:draws[random(20)];
+ const dates=seed&&!seed.custom?seed.dates:draws[random(draws.length)];
  if(seed?.pairs)return {pairs:seed.pairs,dates};
  const n=opt?.pairIndex;
  return {dates,pairOrder:seed?.pairOrder||pairOrder(Number.isInteger(n)&&n>=0&&n<120?n:random(120))};
@@ -2462,6 +2571,7 @@ function plannedEvent(value,base,previous){
  const basis=eventBasis(value.basis)??(previous?.at===at?eventBasis(previous.basis):null);
  return {...info,basis,stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
 }
+const productionLabels={pending:'Pending',progress:'In progress',deferred:'Deferred',executed:'Executed',ignored:'Ignored',obsolete:'Obsolete'};
 function validate(raw,previous=[],base,priorEvent,direction=''){
  const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
  if(!v||typeof v!=='object'||!Number.isInteger(v.minutes)||v.minutes<0||v.minutes>10080)throw Error('Invalid minutes');
@@ -2498,6 +2608,12 @@ function validate(raw,previous=[],base,priorEvent,direction=''){
  }else event=plannedEvent(v.nextEvent,base,priorEvent);
  const directed=typeof direction==='string'&&!!direction.trim()&&!o.correction?.only;
  if(event&&base!=null)o.nextEvent=event;
+ o.productionChecks=Array.isArray(v.productionChecks)?v.productionChecks.filter(x=>
+  typeof x?.id==='string'&&typeof x.status==='string'&&Object.hasOwn(productionLabels,x.status)&&
+  typeof x.note==='string'&&x.note.trim()&&x.note.length<=220&&!/[<>{}]|NOC32_/i.test(x.note)
+ ).map(({id,status,note})=>({id,status,note:note.trim()})):[];
+ o.pressureSignals=['stagnation','friction','deadline','ineffective'].filter(k=>Array.isArray(v.pressureSignals)&&v.pressureSignals.includes(k));
+ o.scheduledNow=v.scheduledNow===true&&typeof v.visible==='string'&&!!v.visible.trim()&&v.visible.trim()!=='-'&&!o.protect&&v.entry!=='directed';
  o.majorResolution=v.majorResolution===true;
  o.audience=scoreAudience(v.audience);
  if(directed&&v.entry==='blocked')throw problem('Direction blocked by show or role constraints. Edit or clear the queued instruction.');
@@ -2571,40 +2687,42 @@ function rate(data,prior,base,clock,manual=false){
  // purely clock-scheduled commit keeps a restore point. A measured shift
  // reflects the reviewed scene, not the plan clock, and survives that correction.
  const beforeCheck=scheduled&&!shift&&!manual&&!data.majorResolution?{checkedAt:last,breakdown:prior?.breakdown??null,
-  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded,mood:moodLevel(prior)}:null;
+  audienceResult:prior?.audienceResult,declineFrom:prior?.declineFrom,responded:prior?.responded,responsePeak:prior?.responsePeak,failedResponse:prior?.failedResponse,tension:moodLevel(prior)}:null;
  return {checkedAt:clock,breakdown:sample,assessment:trigger,audienceResult,beforeCheck};
 }
 // A decline can wait for a scene boundary. Spend it once, even across short turns.
-function audienceResponse(prior,data,valid){
+function audienceResponse(prior,data,valid,autonomous=true){
  const previous=prior?.data.rating??65;
  const falling=data.rating<previous;
  const baseline=prior?.declineFrom??previous;
  const pending=falling||(data.rating===previous&&prior?.declineFrom!=null);
- const spent=!!prior?.responded&&data.rating<=previous;
- const ready=valid&&pending&&!spent&&data.naturalBreak;
- const event=ready&&data.entry!=='directed'&&data.entry!=='override'&&data.entry!=='admit'&&data.intervention!=='-'?data.intervention:null;
- return {ready,event,declineFrom:pending&&!spent&&!event?baseline:null,responded:spent||!!event};
+ const spent=!!prior?.responded&&data.rating===previous;
+ const failedResponse=data.rating<=previous&&(!!prior?.failedResponse||!!prior?.responded&&falling);
+ const opening=autonomous&&!data.scheduledNow&&data.naturalBreak&&!data.protect&&!prior?.event&&!prior?.admit&&!prior?.data?.scheduledNow;
+ const ready=opening&&valid&&pending&&!spent;
+ const offer=productionOffers.get(data.intervention);
+ const event=opening&&(!pending||ready)&&!['directed','override','admit'].includes(data.entry)&&offer?offer:null;
+ return {opening,ready,event,failedResponse,declineFrom:pending&&!spent&&!event?baseline:null,responded:spent||!!(event&&ready)};
 }
-const moodNames=['','Neutral','Tense','Chaos'];
-const moodSummaries=['','Letting the scene run','Slightly faster pacing','Explicit production cues only'];
-const moodLevel=state=>Number.isInteger(state?.mood)&&state.mood>=1&&state.mood<=3?state.mood:1;
-const moodName=state=>moodNames[moodLevel(state)];
-const moodSummary=state=>moodSummaries[moodLevel(state)];
-function directorMood(state){
- const a=state?.data||{},surprise=!state?.fast&&!state?.continuing&&
-  (state?.event||(state?.admit&&a.entry==='override'));
- if(surprise&&a.naturalBreak&&!a.protect)return 3;
- return state?.declineFrom!=null||state?.responded?2:1;
+const moodNames=['','Relaxed','Attentive','Restless','Aggressive','Chaos'];
+const moodSummaries=['','Protect momentum','Look for opportunities','Change access','Prioritize disruptive options','Consider exceptional moves'];
+const moodLevel=s=>Number.isInteger(s?.tension)&&s.tension>=1&&s.tension<=5?s.tension:2;
+const moodName=s=>moodNames[moodLevel(s)];
+const moodSummary=s=>moodSummaries[moodLevel(s)];
+function directorMood(s){
+ const delta=s?.audienceResult?.delta??0;
+ const loss=Math.max(0,(s?.declineFrom??0)-(s?.data?.rating??65),-delta);
+ const base=s?.failedResponse?5:loss>=5?4:loss>0||s?.declineFrom!=null?3:delta>=5?1:2;
+ const signals=Array.isArray(s?.data?.pressureSignals)?s.data.pressureSignals:[];
+ return Math.min(5,base+Math.min(2,signals.length));
 }
-function moodBrief(s){
- const level=moodLevel(s);
- if(s.data.protect)return '';
- if(level===1)return '## Pacing\nKeep the current pace.';
- if(level===2)return '## Pacing\nPick up the pace slightly.';
- const cue=!s.fast&&!s.continuing&&(s.event||(s.admit&&s.data.entry==='override'))&&s.data.naturalBreak;
- return '## Production\n'+(cue?
-  'At an unprotected natural break, stage only the explicit authorized surprise. Leave reactions and outcomes open.':
-  'Continue the consequences without another twist.');
+function pressureReview(s){
+ const level=Math.max(moodLevel(s),directorMood(s));
+ return level===5||level===4&&s.skips>=1;
+}
+function productionPressure(s){
+ const level=directorMood(s);
+ return {level,name:moodNames[level],priority:moodSummaries[level]};
 }
 // The narrator owns the scene. The Director's tentative beat stays in review data.
 const sceneVoice=`You narrate this reality show. You alone create and develop characters. Follow all existing NPC record instructions.
@@ -2615,8 +2733,8 @@ For each character separately, use only what they perceived, were told or could 
 Let private events shape their participants' behavior. Reveal them only through plausible discovery or an allowed viewer cut. Respect timestamps and scene presence. Aims remain open. Later narrated facts take priority. lastKnown is historical.
 ${offscreenSignificance}
 At the first natural opportunity, weave each still-relevant significant consequence into behavior or observable circumstances. If the scene lacks a credible connection, defer it. Preserve protected scenes. Never force a disclosure, encounter or cut. Let established effects persist without replaying the reveal.
-Stage production moves only on explicit cues. A countdown never starts an event. Respect announced times and allow preparation.`;
-const arrivalInstruction='Introduce one new adult participant appropriate to this show, with an independent purpose and an activity already underway. Let the arrival follow naturally from current circumstances. Invent their identity according to existing NPC rules.';
+Production cues establish external conditions only. You alone decide staging, dialogue, reactions and outcomes. Use only explicit production cues. A countdown never starts an event. Respect announced times and allow preparation.`;
+const arrivalInstruction='One new adult participant joins the show. Identity and introduction belong to the narrator.';
 const cueFields=new Set(['execution','transition','continuity','clockCorrection','cutaway','arrival','seating','event']);
 function narratorWorld(s){
  const a=reviewState(s.data,true);
@@ -2646,14 +2764,14 @@ function seating(seed){
 function correctionState(prior,previous,data,correction,seed,showKey,hash){
  const {start,from}=correction,shift=start-from;
  const scene={...(previous||data),minutes:0,transition:'scene',rating:previous?.rating??65,
-  entry:'none',intervention:'-',narratorInstruction:'-',cut:'-',visible:'-',naturalBreak:false,majorResolution:false};
+  entry:'none',scheduledNow:false,intervention:'-',narratorInstruction:'-',cut:'-',visible:'-',naturalBreak:false,majorResolution:false};
  delete scene.audience;
  if(data.nextEvent)scene.nextEvent=data.nextEvent;
  else delete scene.nextEvent;
  return {showKey,start,clock:start,correction,seed,hash,data:scene,fast:false,opening:false,
   skips:prior?.skips??0,review:(prior?.review??from)+shift,checkedAt:(prior?.checkedAt??from)+shift,
   assessment:'Clock correction',peak:prior?.peak,impulses:prior?.impulses,breakdown:prior?.breakdown??null,audienceResult:prior?.audienceResult,
-  declineFrom:prior?.declineFrom,responded:prior?.responded,mood:moodLevel(prior),used:prior?.used||[],cancelled:prior?.cancelled||[]};
+  declineFrom:prior?.declineFrom,responded:prior?.responded,responsePeak:prior?.responsePeak,failedResponse:prior?.failedResponse,tension:moodLevel(prior),used:prior?.used||[],cancelled:prior?.cancelled||[]};
 }
 function brief(s){
  const a=s.data,t=time(!s.continuing&&Number.isInteger(s.start)?s.start:s.clock);
@@ -2669,7 +2787,7 @@ function brief(s){
   else if(a.transition==='skip')facts.transition='Open directly at the destination time. Show what changed.';
   if(s.event)facts.event=s.event;
   if(a.visible!=='-')facts.visible=a.visible;
-  if(a.naturalBreak&&!a.protect&&!s.event&&!s.admit){
+  if(a.naturalBreak&&!a.protect&&!s.event&&!s.admit&&!a.scheduledNow){
    if(s.clock-s.cutSince>=90){
     facts.cutaway='At a natural break, show a brief viewer-only scene elsewhere with less-seen residents. Respect camera access and privacy. Return without transferring knowledge.';
     if(a.cut!=='-')facts.cutawayIdea=a.cut;
@@ -2687,11 +2805,10 @@ function brief(s){
 After prose, before NPC blocks, replace N with whole minutes elapsed this turn (${jump?'1–10080 including the jump':'0–10080'}).
 <!-- NOC32_REPORT {"elapsedMinutes":N} -->
 Add "cutaway":true to this object only for a viewer-only scene actually shown.\n\n`:'';
- const mood=a.narratorInstruction&&a.narratorInstruction!=='-'&&moodLevel(s)<3?'':moodBrief(s);
  const direction=typeof a.narratorInstruction==='string'&&a.narratorInstruction!=='-'?
   '\n\n## Player-approved direction\nThis turn only. Follow the requested action and timing. Ignore any assigned replies or prescribed ending. You decide who speaks, if anyone, how characters respond and where the scene ends. Preserve player agency and independent character choices.\n'+a.narratorInstruction+
   (s.continuing&&a.entry==='directed'?' Continue the same arrival. Do not introduce a second participant.':''):'';
- return feedback+narratorWorld(s)+sceneContext(facts)+(mood?'\n\n'+mood:'')+direction;
+ return feedback+narratorWorld(s)+sceneContext(facts)+direction;
 }
 function inject(chat,s,user,hash,mode='Cached',trace){
  const ctx=SillyTavern.getContext(),format=show(ctx);
@@ -2713,7 +2830,7 @@ ${JSON.stringify(format.publicFormat)}
  if(trace){
   trace.injection=msg;
   trace.mode=mode;
-  if(typeof s!=='string')trace.mood=moodLevel(s)+'/3 '+moodName(s)+' · '+moodSummary(s);
+  if(typeof s!=='string')trace.mood=moodLevel(s)+'/5 '+moodName(s)+' · '+moodSummary(s);
   if(s?.assessment){
    const c=s.breakdown?.channels;
    trace.audience=ratingLabel(s)+' · '+s.assessment+(c?' · Live '+c.live+' · Show '+c.show+' · Social '+c.social:'');
@@ -2870,7 +2987,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   const direction=directionRequests.get(requestKey)||'';
   const directionUnchanged=()=>direction===(directionRequests.get(requestKey)||'');
   const reportReuse=prior?.reported==null||(prior?.data?.transition==='scene'&&!prior?.correction&&!reportMismatchNeedsReview(prior,priorPlan));
-  const legacyLight=!direction&&!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&reportReuse&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit;
+  const legacyLight=!direction&&!oocMarker.test(s)&&(prior?.data.protect||base+1-cutSince<90)&&!manual&&prior&&Array.isArray(prior.data.cast)&&(prior.showKey??0)===format.key&&reportReuse&&!prior.invalidReport&&!gap&&!retry.has(u)&&idx===at+2&&o.interval==="auto"&&prior.skips<o.skip&&s.length<126&&/^(?:["“„][^"“”„\n]+["”]|(?:yes|no|ja|nein|okay|ok)[.!]?)$/i.test(s)&&!/\d|minutes?|hours?|sleep|tomorrow|later|nacht|später|morgen|stunde|minute|schlaf|go to|leave|geh|verlass/i.test(s)&&!/(?:RED PHONE|ceremony|recoupl|vote|challenge|dumped|confession|new character start|update character start|eliminat|\d\d:\d\d)/i.test(rows[idx-1]?.mes||'')&&base-prior.review<o.npcs-1&&(o.liveAudience||base+1-(prior.checkedAt??base)<120)&&time(base+1).day===time(base).day&&!prior.admit&&!prior.event&&!prior.data.scheduledNow&&!pressureReview(prior)&&!(prior.declineFrom!=null&&!prior.data.protect);
   let light=!!legacyLight,state,prompt,previous;
   const session=observer;
   const active=o.decisionActive&&!!trace,live=o.liveAudience&&!!trace;
@@ -2891,6 +3008,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    light=route.skip;
 
   }else if(session&&trace&&!session.active&&!oocMarker.test(s))void observeDecision(ctx,trace,rows);
+  let openProduction=[];
   // Size the same local input even for an avoided request. Never send it to the Decision model.
   if(!light||route?.baseline){
    previous=reviewState(prior?.data,prior?.showKey===format.key);
@@ -2903,7 +3021,8 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     if(trace)trace.error=message;
     mark(message);globalThis.toastr?.warning(message);abort(true);return;
    }
-   const payload={privateContext:background,...reviewInput(format,o,false,gap),playerDirection:direction||null,audienceMode:live?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
+   openProduction=productionLog(rows,fp,idx).open.map(({id,type,text,start,status,note})=>({id,type,text,issued:time(start),status,note}));
+   const payload={privateContext:background,...reviewInput(format,o,false,gap),openProduction,productionPressure:productionPressure(prior),playerDirection:direction||null,audienceMode:live?'live':'director',clockUnknown:unknown,plan:seed,cutawayMinutes:base-cutSince,lastAudienceResult:prior?.audienceResult,lastAudienceCheck:time(prior?.checkedAt??base),lastChannelRatings:prior?.breakdown?.channels,declineFrom:prior?.declineFrom??null,alreadyResponded:prior?.responded??false,previousReviewMissing:prior?idx>at+2:idx>1,now:time(base),prior:previous??null,lastReview:prior?time(prior.review):null,cancelledDays:prior?.cancelled||[],usedDays:prior?.used||[],history:historyFor(rows,o)};
    if(prior?.correction)payload.previousClockCorrection={from:time(prior.correction.from),to:time(prior.start)};
    if(prior?.reported!=null)payload.previousTiming={plannedMinutes:rows[at].extra[memo].clock-prior.start,actualMinutes:prior.reported};
    prompt=encode(payload);
@@ -2926,7 +3045,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    u.extra.nocRoutes={hash:fp[idx],runs:[...routesFor(u,fp[idx]),route]};
   }
   if(light){
-   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,mood:moodLevel(prior),data:{...prior.data,narratorInstruction:'-'},hash:fp[idx]};
+   state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,tension:moodLevel(prior),data:{...prior.data,narratorInstruction:'-'},hash:fp[idx]};
    delete state.reported;delete state.correction;
   }else{
    async function getPlan(input,recheck=false){
@@ -2993,20 +3112,25 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     const jump=data.transition!=='scene';
     const clock=turnStart+data.minutes,day=time(clock).day;
     const used=[...(prior?.used||[])],cancelled=[...(prior?.cancelled||[])]; if(data.entry==="cancel")cancelled.push(day);
-    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&seed.dates.slice(0,seed.dates.indexOf(day)).every(d=>used.includes(d))&&(!used.length||day-used.at(-1)>=3);
+    const eligible=!cancelled.includes(day)&&seed.dates.includes(day)&&(!used.length||day-used.at(-1)>=3);
     const validScores=!!data.audience;
     const shifted=correction&&prior?{...prior,checkedAt:(prior.checkedAt??base)+(turnStart-base)}:prior;
     const audience=live?liveBaseline(shifted,turnStart,data):rate(data,shifted,turnStart,clock,manual);
-    const response=audienceResponse(prior,data,live?prior?.declineFrom!=null:validScores);
+    const response=audienceResponse(prior,data,live?prior?.declineFrom!=null:validScores,!direction&&!oocMarker.test(s));
     const requested=data.entry==='directed';
-    const admit=requested||(!format.custom||seed.dates.length>0)&&data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
+    const admit=requested||response.opening&&(!format.custom||seed.dates.length>0)&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
     if(admit&&!requested&&response.ready){response.responded=true;response.declineFrom=null}
     if(!response.event)data.intervention='-';
     if(trace)trace.validation+=response.event?' · Production event':response.declineFrom!=null?' · Waiting for scene break':'';
     if(!admit&&['admit','override'].includes(data.entry))data.entry='none';
     if(admit&&!used.includes(day))used.push(day);
-    state={showKey:format.key,...audience,event:response.event,declineFrom:response.declineFrom,responded:response.responded,correction,start:turnStart,clock,review:clock,fast:false,opening:!prior&&!jump,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
-    state.mood=directorMood(state);
+    state={showKey:format.key,...audience,event:response.event,declineFrom:response.declineFrom,responded:response.responded,failedResponse:response.failedResponse,responsePeak:response.responded?(prior?.responsePeak??(live?prior?.breakdown?.totalExact:null)??data.rating):null,correction,start:turnStart,clock,review:clock,fast:false,opening:!prior&&!jump,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
+    state.tension=directorMood(state);
+    state.productionChecks=openProduction.flatMap(({id})=>{
+     const matches=data.productionChecks.filter(x=>x.id===id);
+     return matches.length===1?matches:[];
+    });
+    delete data.productionChecks;
    }
   }
   if(!fresh()||!directionUnchanged()){if(trace)trace.error='Chat or turn changed';abort(true);return}

@@ -94,6 +94,11 @@ async function run(type='normal',fail=false){
  assert.equal(plan().data.narratorInstruction,'-');
  assert(!short.includes('## Player-approved direction'));assert(!short.includes(generated));
  assert.equal(chat[3].extra.nocDirector32.data.narratorInstruction,generated);
+ chat.push({mes:'Still talking.'},{is_user:true,mes:'I walk to the table.'});
+ const later=await run();
+ assert.equal(payload.openProduction[0].type,'Manual');
+ assert.equal(payload.openProduction[0].text,generated);
+ assert(!rawPrompt.includes(raw)&&!later.includes(generated));
  // Valid reports do not disable ordinary reuse; only material timing gaps force a review.
  for(const [minutes,expectedCalls,fast] of [[1,1,true],[2,1,true],[6,2,false]]){
   reset();await run();

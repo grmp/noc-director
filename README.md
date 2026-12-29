@@ -13,6 +13,10 @@ Director is a SillyTavern extension for single-character chats with any card. It
 
 To update a Git installation, use SillyTavern's extension updater and reload the page. For a manual update, back up the old folder outside the extensions directory and replace it with the new one. You can continue an existing chat. Send a new message to see the updated review behavior. Regenerating a reply can reuse the previous plan.
 
+**Upgrading to 3.33.0** — Replace `index.js`, `manifest.json` and `style.css` together and reload SillyTavern. The [Production window](#production-window) tracks newly issued cues. Older plans stay playable without conversion.
+
+**Upgrading to 3.32.0** — Replace `index.js`, `manifest.json` and `style.css` together and reload SillyTavern. No configuration or save conversion is needed. Old plans display Attentive until a fresh review. Higher [Director tension](#director-tension) can increase review frequency and cost.
+
 **Upgrading to 3.28.0** — Replace `index.js` and `manifest.json` together and reload SillyTavern. Active routing no longer rejects or truncates the latest narration at 3,200 characters. This can avoid forced Director reviews, but increases Decision input, cost and private dialogue exposure; provider context limits and, when used, the local bridge's 65,536-byte transport limit still apply. If a Decision request for narration over 3,200 characters fails, a full Director review is forced instead of Automatic reuse. Observation and legacy comparison limits are unchanged. No save conversion is required.
 
 **Upgrading to 3.27.0** — Back up the old folder, replace `index.js`, `style.css` and `manifest.json` together, and reload the SillyTavern page. Existing chats use the [compact dashboard](#compact-dashboard) immediately. No save conversion or server restart is required.
@@ -28,8 +32,6 @@ To update a Git installation, use SillyTavern's extension updater and reload the
 **Upgrading to 3.22.0** — Replace `index.js`, `style.css` and `manifest.json` together and reload SillyTavern. No card, preset or save conversion is required. Reloading clears a queued **Direct next turn** direction; instructions already generated and saved for a turn remain available for same-turn regeneration, swipes and Continue.
 
 **Upgrading to 3.21.0** — Existing Decision connections continue to use the standard model for live audience ratings. To select a separate model only for those ratings, open **Decision Connection Manager**, clear **Use standard model for live audience ratings**, enter **Separate live audience model** and save the connection. Routing, observation and timing checks keep using the standard model. Replace `index.js` and `manifest.json` together and reload the page. No card, preset or save conversion is needed.
-
-**Upgrading to 3.20.0** — Existing chats keep their ratings and production state. A saved turn without the new Director mood field displays **Neutral** until the next full review calculates it. Short or cached turns and clock-only corrections retain the saved level. Replace `index.js`, `style.css` and `manifest.json` together and reload the page. No card, preset or save conversion is needed, and the mood display makes no additional model request.
 
 **Upgrading to 3.19.0** — Existing chats keep their saved ratings and custom multipliers. The next live rating uses four new [Dynamics controls](#live-ratings) with their defaults. Reload the page after updating. No extra model requests or save conversion are required.
 
@@ -54,7 +56,7 @@ Only use trusted endpoints and a trusted local machine. The bridge listens on IP
 
 ### Active review filter
 
-Explicit OOC messages and required continuity checks go straight to Director. These include offscreen checks, a due cutaway review, cast updates, arrivals, events and unprotected pending production responses, timing corrections and the reuse limit. A protected scene with only a pending decline may instead use bounded routine reuse; the decline stays pending and all other guards still apply. A queued **Direct next turn** direction also forces a deterministic full review and skips Decision routing, even when short-turn or Active-filter reuse would otherwise apply. The raw direction is not added to the routing request. Otherwise one [System One request](https://docs.typesafe.ai/patterns/fan-out) asks eleven independent [yes/no questions](https://docs.typesafe.ai/primitives/noul). The player action must fit a routine minute with probability at least 70%. Each change probability must be at most 30%. The change checks cover player location, foreground attendance, scene or activity, OOC, time jumps, consequential decisions, revelations, conflict, relationships and production. Uncertainty requires a review. A timeout, malformed response or network failure uses the account's **Automatic** or **Every turn** routing for that turn. Automatic fallback uses the report-aware short-dialogue rule, and required reviews still take precedence. A failed Decision request for narration over 3,200 characters forces a full review instead of Automatic reuse.
+Explicit OOC messages and required continuity checks go straight to Director. These include offscreen checks, a due cutaway review, cast updates, arrivals, events and unprotected pending production responses, timing corrections and the reuse limit. A protected scene with only a pending decline may instead use bounded routine reuse; the decline stays pending and all other guards still apply. A queued **Direct next turn** direction also forces a deterministic full review and skips Decision routing, even when short-turn or Active-filter reuse would otherwise apply. The raw direction is not added to the routing request. Otherwise one [System One request](https://docs.typesafe.ai/patterns/fan-out) asks twelve independent [yes/no questions](https://docs.typesafe.ai/primitives/noul). The player action must fit a routine minute with probability at least 70%. Each change probability must be at most 30%. The change checks cover player location, foreground attendance, scene or activity, OOC, time jumps, consequential decisions, revelations, conflict, relationships, production and a natural opening. Uncertainty requires a review. A timeout, malformed response or network failure uses the account's **Automatic** or **Every turn** routing for that turn. Automatic fallback uses the report-aware short-dialogue rule, and required reviews still take precedence. A failed Decision request for narration over 3,200 characters forces a full review instead of Automatic reuse.
 
 Valid narrator reports no longer disable routine reuse by themselves. Harmless ordinary-scene mismatches and shortening an ordinary scene can still reuse the previous plan. Invalid reports, correction or jump mismatches, and an ordinary positive uncounted gap greater than three minutes still force a review; apart from the protected-decline exception above, the other continuity and production guards are unchanged.
 
@@ -113,19 +115,25 @@ For example, queue “Increase pressure around the group's established decision,
 
 An announced event without a start shows **No time yet**. A time without a public title shows **Next major event**. Older plans keep their countdown until a new full review can supply a title. No extra model call is made. The Director is asked to use public information only, but can misjudge what was announced or revise a time.
 
-For a new arrival, the narrator gives the participant a goal and something already in progress, such as looking for their room.
+The narrator decides who arrives and how the newcomer enters the story.
 
-An orange clapperboard flashes once when the Director sends a surprise event or an autonomous override arrival to the narrator. It stays visible until you send your next message, even if you continue or regenerate the reply. It signals the instruction, not confirmation that the narrator carried it out. Routine reviews, scheduled arrivals and cutaways leave it hidden. Click the clapperboard to read just the instruction. Click outside the window or press Escape to close it. For an unscheduled arrival, the instruction asks the narrator to create a participant and leaves their identity open.
+### Production window
+
+Select 🎬 in the scene bar to open a separate modal window. Its number counts open cues in this chat. A new cue still flashes unless reduced motion is enabled. The icon can change to 💣 for arrivals, ⚡ for exceptional interventions or 📅 for a scheduled start. A countdown alone never counts. Close the window with **Close** or Escape.
+
+Expand any row to see the original cue, issue time, last review, elapsed game minutes and the Director’s explanation. **Open** contains Pending, In progress and Deferred items. **History** shows the last 20 closed items (Executed, Ignored or Obsolete). A date offered and declined counts as Executed. The participants decide whether to accept.
+
+Regular Director reviews assess offers, arrivals, scheduled events and manual directions. For manual directions the original cue is the generated instruction. It is never automatically queued again. Opening the window makes no request. Outstanding items add text to regular reviews. The model can miss evidence or misclassify a cue. Skipped reviews leave its status unchanged. Assessments are saved in chat exports.
 
 ### Compact dashboard
 
-The dashboard puts the game day, clock, location, rating, trend, Director mood, event countdown and turn controls on one row when there is room. **Nearby** shows who is nearby on a separate line. Select the location or **Nearby** to read the full location and list, including any text shortened to fit. On narrow chats, the top row wraps into several rows.
+The dashboard puts the game day, clock, location, rating, trend, Director tension, event countdown and turn controls on one row when there is room. **Nearby** shows who is nearby on a separate line. Select the location or **Nearby** to read the full location and list, including any text shortened to fit. On narrow chats, the top row wraps into several rows.
 
 Select the rating score for **Dynamics**, **Statistics** and **Recalculate**, or **Recalculate rating next turn** outside live mode. Select the event title or countdown to see the scheduled time, progress meter and public preview. **Direct** opens the next-turn instruction. The turn button, for example **#337**, opens the full turn status, **Scene**, **Decision Log · spoilers**, **Audience details · spoilers**, **Last Director instruction** and the **Turn Inspector** when enabled. The dot on the turn button shows simulation status. The intervention icon still opens its own preview when a cue is available.
 
 For example, the Nearby line can show “Nick returning; Kira at the bar.” A longer list opens in full when you select the line. An event with a countdown of **26 h 15 min** opens to show its scheduled day and time. Before the first review the bar shows the starting time and initial rating.
 
-Tap the location for the full list of nearby characters. On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, the live rating mode or minutes until the scheduled rating check, the Director mood and the cutaway timer. Outside live mode, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event, manual check or strong shift can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
+Tap the location for the full list of nearby characters. On narrow screens tap **Details** to reveal the panels. Open **Scene** for the full location and nearby list, the event day and time, the live rating mode or minutes until the scheduled rating check, the Director tension and the cutaway timer. Outside live mode, 45 minutes after a rating check, 75 minutes remain until the scheduled check. A major event, manual check or strong shift can reset that interval earlier. The cutaway timer measures elapsed game minutes since tracking started or the last confirmed cutaway. Expand **Last Director instruction** to read the Director's contribution to the current narrator prompt. Under **Scene context**, each available field has its own line, for example `- location = "Terrace"`. Regular scenes include separate narration guidance and, when applicable, timing instructions. A paused OOC turn shows **Meta turn** instead. Select a new turn to see these sections after updating. **Previous state** means the bar still uses an earlier valid review.
 
 Except for per-chat Decision activation, **Dynamics**, **Current chat** and the session-only **Direct next turn** queue, settings apply to all supported chats for your SillyTavern account. The direction queue is isolated by character and chat and clears on reload. A fixed profile applies only to Director. If that profile is unavailable, Director never switches providers automatically. Active connection mode uses your current Chat Completion settings. If the selected model, Director profile or primary character or chat book changes while lore is loading, Director cancels the pending review before sending. Retry the turn or preview with the intended settings.
 
@@ -148,13 +156,13 @@ If two residents argued privately in the kitchen, they may still be tense at din
 
 The scene bar dot shows the current player turn. Orange means the Director is reviewing, green means the review completed, white means a short turn skipped review, and red means review failed or was interrupted. Hover over the turn button or open it for the full text status. For example, a green dot stays green when you swipe a completed turn. The swipe reuses its plan. No dot appears before a result is available during the initial Decision check.
 
-Select the turn button in the scene bar, then open **Decision Log · spoilers**. Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director mood, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
+Select the turn button in the scene bar, then open **Decision Log · spoilers**. Expand any of the last ten matching turns to compare planned and reported minutes, rating checks, Director tension, scene protection, production cues and cutaways. For example, “Decline pending · scene protected” means the Director held a response while the scene continued. Producer notes are the model’s explanation. An authorized intervention may never appear in the story.
 
 The log works without the Decision model or Turn Inspector and uses existing chat history. Changing a swipe updates reported results. Edited history can invalidate older entries. It shows the current plan per turn, not every attempt. Observer percentages appear alongside the plan only while a matching inspector trace is available.
 
 For standalone diagnostics, enable **Turn Inspector** under **Display & diagnostics** before sending a message. Expand **Turn Inspector** in the chat bar and select a recorded turn. It keeps up to ten runs in memory and clears them when you change chats, disable the inspector or reload. The input and output can contain private text and spoilers.
 
-- **Director request** and **Validation** show whether a review ran and which transition the Director selected. A short turn or cached plan can skip the request. **Director mood** records the committed level and its generic display summary.
+- **Director request** and **Validation** show whether a review ran and which transition the Director selected. A short turn or cached plan can skip the request. **Director tension** records the committed level and its generic display summary.
 - **Pre-send prompt · Exact match** confirms that the recorded instruction was present in the prompt SillyTavern exposed before sending. The narrator may still interpret it differently.
 - **Narrator reply** shows the received report duration when available. Check **Errors** and **Director output** if validation failed.
 
@@ -206,23 +214,29 @@ Only player messages that reach the generation interceptor can be reviewed. Slas
 
 ## Audience and scene pacing
 
-### Director mood (3.20.0)
+### Proactive production
 
-Since 3.29.2, mood labels stay on the dashboard. The narrator gets neutral pacing guidance. Protected scenes stay uninterrupted, and a queued direction replaces default pacing advice.
+At a natural break the Director looks for one opportunity, even when ratings are steady or rising. It can start with an invitation, then offer a scarce privilege with a cost or a date outside current pairings when the group has settled. Other options include a voluntary overnight stay, separate outings, a slot exchange, a confidential vote or access to cleared footage. The show rules determine which options fit. Declining ratings give disruptive moves higher priority. There is no fixed turn interval.
 
-Director mood is a chat-local production state, not another model vote. The dashboard and the narrator instruction use the same saved plan. The indicator names no planned event or outcome; production details remain in **Decision Log · spoilers**.
+For example, the production button can flash at a steady 65 after a group activity. Open it to see that a date is available outside current pairs. The narrator decides how the offer reaches the cast. Everyone can decline. A protected conversation or developing intimacy keeps its space. The next review after an intervention or arrival leaves room for consequences.
 
-| Level | Current Director state | Narrator behavior |
-| --- | --- | --- |
-| **1 · Neutral** | No decline or response is pending and no surprise is authorized. | Let the scene run without added production pressure or unexpected events. |
-| **2 · Tense** | A measured decline is waiting for a natural break, or an earlier response is still playing out. | Pick up the pace slightly. The narrator chooses how. |
-| **3 · Chaos** | This full review authorized an intervention or override arrival at a genuine natural break in an unprotected scene. | Stage only that explicit surprise. Leave acceptance, reactions, independent characters and outcomes open. |
+Fresh NO OFF-CAMERA draws have four or five possible arrivals over 18 days, starting on day 2 or 3. Existing draws and Custom dates stay intact. A missed day no longer blocks later dates. Ordinary arrivals remain at least three show days apart. A closed Custom cast stays closed.
 
-A full review calculates the level after the existing production gates. Short turns, cached plans, regeneration, swipes and continuations inherit it; continuations do not repeat a surprise. Clock-only corrections preserve it. If a timing report reverses a scheduled rating check, the previous mood is restored with that check.
+### Director tension
 
-In live mode, a completed audience measurement can change the rating and pending decline first. The saved mood changes at the next full review, never retroactively in the instruction for an earlier turn. Scene protection, OOC pauses, clock-only corrections and review fallbacks bypass mood escalation. Scheduled commitments, ordinary arrivals, cutaways and countdowns do not independently cause Chaos.
+The five segments show the pressure on production at the last full review. The Director gets the latest trend and private priorities. The narrator receives only the authorized condition, with no automatic pacing or staging advice.
 
-Saved turns from older versions have no mood field and display Neutral until a full review calculates one. No migration is performed. For example, a measured drop without a natural break shows **Tense**. If a later review authorizes one surprise invitation at a genuine break, the display changes to **Chaos** and the narrator receives only that cue. A recovery calculated at a later full review can return the display to **Neutral**.
+| Level | Production priority |
+| --- | --- |
+| 1 · Relaxed | Protect successful dynamics after a strong gain |
+| 2 · Attentive | Prepare opportunities and vary a stable show |
+| 3 · Restless | Change access or proximity |
+| 4 · Aggressive | Prioritize competing stakes and eligible arrivals |
+| 5 · Chaos | Consider exceptional moves within existing admission and consent rules |
+
+A gain of at least five points starts at 1, stable or modest growth at 2, a loss at 3 and a loss of five or more at 4. A renewed qualifying loss after a response starts at 5. Stagnation, unused conflict, an approaching finale or an ineffective move can add up to two levels together. A protected scene can show Chaos and still continue uninterrupted.
+
+Active and Automatic allow at most one consecutive routine reuse at 4 and require full review at 5. Earlier mandatory checks still apply. The Active filter also checks for a natural opening even when nobody changes activity. This can send a settled breakfast conversation to Director without forcing an event. Live measurements can affect routing before the next full review updates the display. Short turns and clock repairs inherit the level.
 
 ### Rating statistics
 
@@ -263,7 +277,7 @@ For example, suppose Attention is 80% and all other signals are below their thre
 
 The three equally weighted channels start from the existing rating or 65. Each channel moves by at most +8 or −5 and stays within 0–100. The dashboard rounds the total and retains fractional movements internally. **Recalculate** rates the current reply from its original baseline. A continuation replaces the previous measurement. Selecting a scored swipe restores its result without a request. Selecting an unscored swipe keeps the last committed rating, starts no request and shows no measurement breakdown for that version. For example, a rating of 66 from a baseline of 65 remains 66 on an unscored swipe; **Recalculate** still starts that version from 65. If a chat was already on an unscored swipe when updating, select a scored swipe or use **Recalculate** once to restore the reference.
 
-For example, a slide from 73 to 68 allows a response at a natural break. A recovery to 69 before that break cancels it. After production responds, another decline needs a recovery first. Scheduled commitments and scene protection still apply. The Director uses the latest completed measurement and skips the 120-minute rating check.
+For example, a slide from 73 to 68 allows a response at a natural break. A recovery to 69 before that break cancels it. After a response at 68, another five-point slide to 63 qualifies again at the default threshold. Scheduled commitments and scene protection still apply. The Director uses the latest completed measurement and skips the 120-minute rating check.
 
 **Audience details** and **Decision Log** show scores, channel movements, applied settings, elapsed time, token counts and errors. The log lists audience usage separately from routing and timing. Canceled requests may still be billed.
 
@@ -288,7 +302,7 @@ The Director judges whether a new event changes the stakes. A public partner swi
 
 Sex appeal covers adult chemistry, flirtation, anticipation and consensual intimacy. It contributes independently of romance. The Director considers what each audience can see or hear. A private moment that never airs earns no direct credit. Repetition and forced drama can reduce interest.
 
-The Turn Inspector shows channel scores after the first valid assessment. Invalid scores preserve the previous rating. A decline can prompt one discretionary intervention at a natural break. A rise clears a pending intervention and allows a later decline to prompt another response. The model judges when a scene needs protection and when it has reached a natural break.
+The Turn Inspector shows channel scores after the first valid assessment. Invalid scores preserve the previous rating. A decline can prompt one discretionary intervention at a natural break. A rise clears a pending decline. Outside live mode a further measured drop after a response can qualify again without recovery. The model judges when a scene needs protection and when it has reached a natural break.
 
 For example, a falling rating during a developing intimate scene can leave an intervention pending. While the scene is protected, the Director holds back unscheduled interruptions, arrivals and cutaways. If interest recovers before the scene ends, the pending intervention clears. Scheduled commitments and independent character choices continue.
 
@@ -310,7 +324,7 @@ The extension does not append the private reference object to the narrator promp
 
 Chat metadata can include saved custom text even while the default is selected. Chat exports may include state and Director instructions in message metadata. The raw **Direct next turn** queue is never written to chat metadata; only the generated `narratorInstruction` is saved in turn state and `extra.noc33Instruction` for same-turn reuse and exports. Live ratings also save an `extra.nocAudienceHold` plan/reply hash reference on the player message to hold the last selected measurement on unscored swipes; it adds no story text. Reloading clears an unconsumed raw queue. Director stores no API keys. VectFox and the NPC importer operate separately.
 
-Director saves the review before narration finishes. New plans can include the chat-local `mood` level from 1 to 3, so chat exports contain that diagnostic state as well. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
+Director saves the review before narration finishes. New plans can include the chat-local `tension` level from 1 to 5, so chat exports contain that diagnostic state as well. If narration stops, the saved state may already include a planned event. Compatibility depends on your provider, VectFox and SillyTavern setup. If you encounter problems, try the active connection or restore your backup.
 
 ## VectFox and preset history filtering
 
