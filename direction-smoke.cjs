@@ -112,6 +112,17 @@ async function run(type='normal',fail=false){
  assert.equal(calls,beforeCached);assert.equal(queued(),raw);
  assert(!cachedShort.includes('## Player-approved direction'));
  env.directionRequests.clear();
+ // One repair receives the rejected plan and preserves the ordered direction.
+ reset();queue('Introduce a newcomer now, then assign random dates.');data.protect=true;
+ const ordered='Introduce the newcomer now, then announce the randomly paired dates.';
+ handler=()=>JSON.stringify(calls===1?data:{...data,entry:'directed',narratorInstruction:ordered});
+ const fixed=await run();
+ assert.equal(calls,2);assert.equal(payload.directionRepair.rejectedPlan.narratorInstruction,'-');
+ assert.match(payload.directionRepair.error,/no instruction/);
+ assert.equal(plan().admit,true);assert(fixed.includes(ordered));assert.equal(queued(),'');
+ assert(!fixed.includes('rejectedPlan'));
+ reset();queue(raw);settings.soft=false;data.narratorInstruction='<unsafe>';
+ await run('normal',true);assert.equal(calls,2);assert.equal(queued(),raw);assert.equal(plan(),undefined);
  // Missing and invalid generated output fall back without consuming the queue.
  reset();queue(raw);delete data.narratorInstruction;
  const missing=await run();
@@ -122,7 +133,7 @@ async function run(type='normal',fail=false){
  // A valid regeneration then succeeds and consumes the same queued direction.
  data.narratorInstruction=generated;
  const recovered=await run('regenerate');
- assert.equal(calls,3);assert(recovered.includes(generated));
+ assert.equal(calls,5);assert(recovered.includes(generated));
  assert.equal(plan().data.narratorInstruction,generated);assert.equal(queued(),'');
  // OOC pauses and their cached regeneration create no plan and preserve the queue.
  reset();queue(raw);chat.at(-1).mes='(OOC: What are the rules?)';
@@ -167,7 +178,7 @@ async function run(type='normal',fail=false){
   const sample=baseData();
   if(value===undefined)delete sample.narratorInstruction;else sample.narratorInstruction=value;
   assert.throws(()=>env.validate(JSON.stringify(sample),[],1235,null,raw),
-   /Invalid field narratorInstruction|Unsafe scene field narratorInstruction/,name);
+   /Director .*narratorInstruction|Director returned no instruction/,name);
  }
  const supplied=baseData();supplied.narratorInstruction='Model supplied';
  assert.equal(env.validate(JSON.stringify(supplied),[],1235,null,'').narratorInstruction,'-');

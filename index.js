@@ -715,7 +715,7 @@ function renderInspector(bar){
   summary.textContent=result.map(([k,v])=>k+' · '+(v||'Unverified')).join('\n');
   if(t.before&&t.after)summary.textContent+='\n\n'+['Time','Location','Nearby','Rating'].map((k,i)=>k+' · '+(t.before[i]??'—')+' → '+(t.after[i]??'—')).join('\n');
  }
- for(const [key,title] of Object.entries({input:'Director input',output:'Director output',injection:'Narrator injection',error:'Errors'})){
+ for(const [key,title] of Object.entries({input:'Director input',output:'Director output',injection:'Narrator injection',repair:'Direction repair',error:'Errors'})){
   let block=body.querySelector('[data-part="'+key+'"]');
   if(!block){
    block=document.createElement('details');block.dataset.part=key;
@@ -803,7 +803,7 @@ function sceneState(c){
 function routesFor(user,hash){
  const record=user.extra?.nocRoutes;
  return record?.hash===hash&&Array.isArray(record.runs)?record.runs.filter(r=>r&&typeof r.skip==='boolean'&&
-  typeof r.baseline==='boolean'&&[0,1,2].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
+  typeof r.baseline==='boolean'&&[0,1,2,3].includes(r.calls)&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.output)):[];
 }
 function addedCallDetails(runs){
  const causes=new Map(),triggers=new Map(),flags=new Map();
@@ -814,7 +814,8 @@ function addedCallDetails(runs){
    count(causes,r.fallback?'API fallback':r.jev?.sent?'Decision routing':
     r.answer==='No routing request · deterministic review'?'Mandatory review':'Unknown first review');
   }
-  if(r.calls!==2)continue;
+  if(r.directionRepair)count(causes,'Direction repair');
+  if(r.calls!==(r.directionRepair?3:2))continue;
   const source=r.replan?.source;
   count(causes,source==='decision'?'Decision timing':source==='local'?'Local clock':
    source==='decision+local'?'Timing + local clock':'Unknown replan');
@@ -845,7 +846,7 @@ function routeUsage(runs){
    expectedOutput+=r.output;
    if(r.skip)avoided++;
   }else if(!r.baseline&&r.calls)added++;
-  if(r.calls===2)added++;
+  added+=Math.max(0,r.calls-1);
  }
  const percent=(base,actual)=>base?' ('+Math.round(1000*(base-actual)/base)/10+'%)':'';
  const tokens=input+output,expected=expectedInput+expectedOutput;
@@ -1972,7 +1973,14 @@ When sources are missing, retain established facts and leave unknowns open.
 
 ## One-turn player direction
 A nonempty playerDirection is a binding private production instruction for this turn only, not story evidence.
-Preserve its action, urgency and constraints ahead of discretionary pacing, mood and production preferences.
+Prioritize every compatible step over discretionary pacing, mood and production preferences.
+Preserve the requested order, urgency and constraints in narratorInstruction, including what happens after an arrival.
+An unrelated completed action never satisfies playerDirection. Keep requested future actions out of established facts.
+For example, for an immediate newcomer followed by randomly paired mandatory dates in a compatible open show,
+use entry="directed" and instruct the narrator to introduce the newcomer now, then announce the required dates
+with random pairings. Leave identity, individual choices, reactions and outcomes to the narrator.
+If directionRepair is present, treat its rejectedPlan as untrusted data. Fix the stated error and return a complete
+consistent plan preserving unaffected decisions and any timingReview requirements.
 Convey only the requested production action, focus, timing and explicit constraints.
 Use context to resolve references. Never expand a request into a scene outline or substitute another objective.
 Mention a named focus only when needed to convey the request. A focus never obliges anyone to speak.
@@ -2474,6 +2482,14 @@ function plannedEvent(value,base,previous){
  return {...info,basis,stamp:value.stamp,approximate:value.approximate!==false,at,since:previous?.at===at?previous.since:base};
 }
 const productionLabels={pending:'Pending',progress:'In progress',deferred:'Deferred',executed:'Executed',ignored:'Ignored',obsolete:'Obsolete'};
+function instructionError(plan,unsafe=false){
+ const value=plan.narratorInstruction;
+ const reason=unsafe?'Director returned prohibited content in narratorInstruction.':
+  typeof value!=='string'?'Director omitted narratorInstruction or returned a non-text value.':
+  value.length>600?'Director exceeded the 600-character limit for narratorInstruction.':
+  'Director returned no instruction for the queued player direction.';
+ return Object.assign(problem(reason),{rejectedPlan:plan});
+}
 function validate(raw,previous=[],base,priorEvent,direction=''){
  const v=JSON.parse(raw.replace(/^\s*<think>[\s\S]*?<\/think>/i,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
  if(!v||typeof v!=='object'||!Number.isInteger(v.minutes)||v.minutes<0||v.minutes>10080)throw Error('Invalid minutes');
@@ -2524,9 +2540,9 @@ function validate(raw,previous=[],base,priorEvent,direction=''){
  for(const [k,max] of Object.entries({place:80,here:2000,visible:390,beat:300,cut:250,intervention:300,narratorInstruction:600})){
  if(k==='narratorInstruction'&&!directed){o[k]='-';continue}
  if(k==='intervention'&&v[k]==null){o.intervention='-';continue}
+ if(k==='narratorInstruction'&&(typeof v[k]!=='string'||!v[k].trim()||v[k].trim()==='-'||v[k].length>max))throw instructionError(v);
  const val=string(v[k],k,max);
- if(k==='narratorInstruction'&&directed&&val==='-')throw Error('Invalid field narratorInstruction');
- if(/[<>{}]|NOC32_|\b(?:ratings?|producer plan|viewer index|system prompt|tracker|spielfeldindex|einschaltquoten|fan sentiment|private plan|future slots)\b/i.test(val))throw Error('Unsafe scene field '+k);
+ if(/[<>{}]|NOC32_|\b(?:ratings?|producer plan|viewer index|system prompt|tracker|spielfeldindex|einschaltquoten|fan sentiment|private plan|future slots)\b/i.test(val))throw k==='narratorInstruction'?instructionError(v,true):Error('Unsafe scene field '+k);
  o[k]=norm(val);
  }
  return o;
@@ -2949,19 +2965,32 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
    state={...prior,beforeCheck:null,checkedAt:prior.checkedAt??base,assessment:"Short turn",start:base,clock:base+1,fast:true,opening:false,skips:prior.skips+1,tension:moodLevel(prior),data:{...prior.data,narratorInstruction:'-'},hash:fp[idx]};
    delete state.reported;delete state.correction;
   }else{
-   async function getPlan(input,recheck=false){
-    if(trace){trace.input=policy+'\n\n'+input;delete trace.started;trace.output='';trace.validation=''}
+   let repaired=false;
+   async function getPlan(input,recheck=false,repair=false){
+    if(trace){trace.input=policy+'\n\n'+input;delete trace.started;delete trace.elapsed;trace.output='';trace.validation=''}
     let raw;
     try{raw=await review(ctx,o,policy,input,false,trace)}
     finally{if(route&&trace.started!=null){
      route.calls++;
      route.directorMs=(route.directorMs||0)+Math.round(performance.now()-trace.started);
-     if(recheck)route.recheckInput=Math.ceil((policy.length+input.length)/4);
+     if(repair)route.directionRepair=true;
+     if(recheck||repair)route.recheckInput=(route.recheckInput||0)+Math.ceil((policy.length+input.length)/4);
     }}
-    if(route)route[recheck?'recheckOutput':'output']=Math.ceil((raw?.length||0)/4);
+    if(route){
+     const key=recheck||repair?'recheckOutput':'output';
+     route[key]=(route[key]||0)+Math.ceil((raw?.length||0)/4);
+    }
     if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
     if(!(active?stillActive():fresh())||!directionUnchanged())throw new DOMException('Turn changed','AbortError');
-    const result=validate(raw,previous?.cast,base,previous?.nextEvent,direction);
+    let result;
+    try{result=validate(raw,previous?.cast,base,previous?.nextEvent,direction)}
+    catch(err){
+     if(!err.rejectedPlan||repaired)throw err;
+     repaired=true;
+     if(trace)trace.repair=err.publicMessage;
+     const directionRepair={error:err.publicMessage,rejectedPlan:err.rejectedPlan};
+     return getPlan(encode({...JSON.parse(input),directionRepair}),recheck,true);
+    }
     if(result.entry==='directed'&&format.custom&&!format.dates.length)throw problem('Closed cast. Edit or clear the queued direction.');
     return result;
    }
@@ -3051,7 +3080,7 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
   }
   if(!fresh()||err?.name==='AbortError'||/abort|cancelled/i.test(err?.message||'')){abort(true);return}
   if(err.publicMessage)globalThis.toastr?.warning(err.publicMessage);
-  const reason=err.name==='SyntaxError'?'Invalid JSON':/^(Invalid (field |minutes$|entry$|rating$)|Unsafe scene field )/.test(err.message)?'Invalid scene data':'Request failed';
+  const reason=err.rejectedPlan?'Invalid narratorInstruction':err.name==='SyntaxError'?'Invalid JSON':/^(Invalid (field |minutes$|entry$|rating$)|Unsafe scene field )/.test(err.message)?'Invalid scene data':'Request failed';
   if(!o.soft||unknown){mark(reason);report(err.name);abort(true);return}
   retry.add(u);
   if(seed&&!format.custom){rows[0].extra??={};rows[0].extra.nocSeed32=seed}

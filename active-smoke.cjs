@@ -453,6 +453,9 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  delete data.clockCorrection;data.minutes=2;data.nextEvent={title:'Relay',stamp:'2025-07-14T10:15'};
  await run();assert.equal(payload.previousClockCorrection.to.stamp,'2025-07-14T10:00');
  assert.equal(state().clock,3482);assert(!state().correction);assert.equal(state().data.nextEvent.basis,'relative');
+ const combined=env.routeUsage([{baseline:true,calls:3,input:10,output:5,recheckInput:30,recheckOutput:15,directionRepair:true,replan:{source:'local'}}]);
+ assert.match(String(combined),/2 added/);assert.match(String(combined),/Direction repair 1/);
+ assert.match(String(combined),/Local clock 1/);assert.match(String(combined),/40 \/ 20/);
  // A queued direction deterministically bypasses Active routing and short-turn reuse.
  reset();mode.value='active';await mode.onchange();
  Object.assign(data,{transition:'scene',minutes:1,clockCorrection:null,nextEvent:null,timeRelated:false,
