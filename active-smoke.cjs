@@ -51,7 +51,7 @@ const env={crypto:{getRandomValues:a=>a.fill(1)},performance,structuredClone,URL
   return {ok:true,json:async()=>({usage:{input_tokens:100,output_tokens:20},
    answers:Object.fromEntries(Object.entries(scores).map(([k,noul])=>[k,{type:'noul',noul}]))})};
  }};
-vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,compareFilter,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,directionRequests,ratingKey,filterJudgments,filterDecision,previousVerdict,timingReviewSpec,reportMismatchNeedsReview,actionCues,timingVersion,routesFor,routeUsage,timingDetails});})();'),env);
+vm.runInNewContext(source.replace(/\}\)\(\);\s*$/,'Object.assign(globalThis,{config,requiredReview,decisionManager,decisionEntries,chatUsage,sceneState,ratingRequests,directionRequests,ratingKey,filterJudgments,filterDecision,timingReviewSpec,reportMismatchNeedsReview,actionCues,timingVersion,routesFor,routeUsage,timingDetails});})();'),env);
 const enabled={},mode={value:'active'},audienceStandard={checked:false},audienceModel={value:'audience-jev'},
  box={querySelectorAll:s=>s==='input'?[{value:'https://example.org'},{value:'jev'},{value:'test'},audienceStandard,audienceModel]:[{},{},{}],querySelector:s=>s==='select'?mode:{}};
 env.document={createElement:()=>box};
@@ -189,13 +189,7 @@ async function next(a=routine,mes='*I smile.*',reply='Still here. <!-- NOC32_REP
  assert.match(usage(),/1 vs 3.*2 avoided/);
  assert.equal(calls,2);
  console.log(usage());
- const unchanged=JSON.stringify(chat);
- const comparison=await env.compareFilter(ctx,env.config(ctx),()=>{});
- assert.match(comparison,/1 vs 3.*2 avoided/);
- assert.equal(JSON.stringify(chat),unchanged);
- assert.equal(calls,2);
  assert.equal(payload.history.length,7);
- assert.match(comparison,/3.14.1 replay[\s\S]*Current replay/);
  assert.match(usage(),/provider-reported/);
  assert.equal(payload.history[0].text,'I arrive.');
  await next({...routine,commitment:.91});
