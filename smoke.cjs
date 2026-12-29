@@ -298,14 +298,17 @@ for(const [i,weight] of [25,15,15,15,10,10,5,5].entries()){
  for(const values of Object.values(a))values[i]=100;
  const msg=await assess(a,1,true,true);
  assert.equal(saved().data.rating,weight);
- assert(!msg.includes(offer)&&!msg.includes('optionalCut')&&msg.includes('uninterrupted'));
+ assert(!msg.includes(offer)&&!msg.includes('optionalCut'));
+ assert.equal(saved().data.protect,true);
+ assert.doesNotMatch(msg,/- continuity =|uninterrupted/);
  assert(!msg.includes('## Pacing'),'scene protection overrides mood escalation');
  if(i===0)assert.deepEqual(saved().breakdown.channels,{live:30,show:16,social:29});
 }
 const bad=scores(50);bad.live[0]=101;
 chat.push({mes:'A quiet moment.'},{is_user:true,mes:'"Yes"'});
 const protectedCalls=calls;
-assert((await run()).includes('uninterrupted'));
+assert.doesNotMatch(await run(),/- continuity =|uninterrupted/);
+assert.equal(saved().data.protect,true);
 assert.equal(calls,protectedCalls);
 assert(!(await assess(bad,120)).includes(offer));
 assert.equal(saved().data.rating,5);

@@ -2637,7 +2637,7 @@ ${offscreenSignificance}
 At the first natural opportunity, weave each still-relevant significant consequence into behavior or observable circumstances. If the scene lacks a credible connection, defer it. Preserve protected scenes. Never force a disclosure, encounter or cut. Let established effects persist without replaying the reveal.
 Production cues establish external conditions only. You alone decide staging, dialogue, reactions and outcomes. Use only explicit production cues. A countdown never starts an event. Respect announced times and allow preparation.`;
 const arrivalInstruction='One new adult participant joins the show. Identity and introduction belong to the narrator.';
-const cueFields=new Set(['execution','transition','continuity','clockCorrection','cutaway','arrival','seating','event']);
+const cueFields=new Set(['execution','transition','clockCorrection','cutaway','arrival','seating','event']);
 function narratorWorld(s){
  const a=reviewState(s.data,true);
  const world={snapshot:s.fast?'previous review':'current review',cast:(a.cast||[]).map(({name,status,lastKnown})=>
@@ -2681,7 +2681,6 @@ function brief(s){
  let facts={time:t.stamp,day:t.day,location:a.place,present:a.here};
  if(s.correction?.only)return sceneContext(facts)+'\n## Clock correction\nClock already corrected. Leave the story unchanged. Output exactly this HTML comment and nothing else. No visible text, Markdown fences or NPC reports.\n<!-- NOC32_REPORT {"elapsedMinutes":0} -->';
  if(s.correction&&!s.continuing)facts.clockCorrection='Start at '+time(s.start).stamp+' (show day '+time(s.start).day+'). The clock was corrected. Count only the following action, never the offset.';
- if(a.protect&&!(s.admit&&a.entry==='directed'))facts.continuity='Stay with the current scene uninterrupted.';
  if(!s.fast){
   if(jump){const target=time(s.clock);facts.destination=target.stamp;facts.destinationDay=target.day}
   if(jump)facts.execution='Treat OOC jump requests as stage directions.';

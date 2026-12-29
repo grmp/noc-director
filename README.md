@@ -85,7 +85,7 @@ The choice stays with this chat. Changing the format keeps past events, clock an
 
 ## Using Director
 
-The Director tracks time, nearby characters, offscreen activity and production decisions. The narrator writes the scene, chooses how characters react and maintains NPC records. A Director review can leave a conversation uninterrupted.
+The Director tracks time, nearby characters, offscreen activity and production decisions. The narrator writes the scene, chooses how characters react and maintains NPC records. Scene protection blocks discretionary production interruptions. The narrator decides when the conversation ends.
 
 After updating the extension and reloading SillyTavern, open **Last Director instruction** on a new story turn. The public format comes first after the common rules. **Scene context** contains facts. **Turn cues** appears only when needed, for example to open at a jump destination. Your preset guides prose style. No preset edits, settings changes or chat migration are required. Provider caching depends on the full request.
 
