@@ -411,7 +411,7 @@ const previousCriteria={
   false:'A new event actually shifts the stakes now, such as a secret exposed, decision made, promise accepted, vote held, rule announced or deadline reached.'
  }
 };
-const releaseVersion='3.28.1';
+const releaseVersion='3.29.2';
 const filterVersion=7;
 const timingVersion=8;
 const answerYes=.7,answerNo=.3;
@@ -1989,10 +1989,16 @@ Never copy private background into scene cues or treat it as aired footage.
 When sources are missing, retain established facts and leave unknowns open.
 
 ## One-turn player direction
-A nonempty playerDirection is explicit private player guidance for this turn only, not story evidence.
-Interpret it in context and use it in the current review. Return a concise, self-contained
+A nonempty playerDirection is a binding private production instruction for this turn only, not story evidence.
+Preserve its action, urgency and constraints ahead of discretionary pacing, mood and production preferences.
+Convey only the requested production action, focus, timing and explicit constraints.
+Use context to resolve references. Never expand a request into a scene outline or substitute another objective.
+Mention a named focus only when needed to convey the request. A focus never obliges anyone to speak.
+For an immediate arrival alone, "Introduce one new contestant now." is sufficient.
+Before returning, check that the instruction and all cues actually implement the requested action.
+If the core request is incompatible with a hard boundary, return entry="blocked" for a story turn. Return a concise, self-contained
 narratorInstruction of at most 600 characters for compatible production, scene-focus or pacing guidance.
-Preserve time accounting, scene protection, safety, player agency, independent character
+Preserve time accounting, scene protection (except for the requested arrival in step 6), safety, player agency, independent character
 choices and narrator ownership. The instruction must not write dialogue, decide reactions
 or outcomes, create or update NPC records, reveal private background, or mention the Director,
 protocol, audience metrics or private plans. Omit conflicting parts instead of overriding
@@ -2141,7 +2147,7 @@ Keep scores independent of desired production moves.
 Default to quiet observation. Set naturalBreak true only at a genuine scene boundary.
 For compelling moments, including developing intimacy, trust, tension or silence,
 set protect=true and naturalBreak=false. Keep unrelated activity offscreen.
-Exclude intrusions, arrivals, distractions and cutaways. Duration and repeated turns
+Exclude intrusions, arrivals, distractions and cutaways except the explicit player arrival in step 6. Duration and repeated turns
 alone never justify a break, jump or interruption.
 
 ### Measured trends
@@ -2188,7 +2194,13 @@ Never schedule or trigger an event for the display.
 Defer unscheduled activity during active scenes. Never import events from another format.
 
 ## 6. Check arrivals
-If closedCast is true, always return entry="none". Do not propose arrivals.
+Only when playerDirection explicitly requests a new contestant now (including "create one immediately"):
+- If closedCast is true, return entry="blocked". Otherwise you MUST use entry="directed".
+- This request alone overrides scene protection, dates, spacing, cancellations and decline requirements.
+  Keep naturalBreak truthful. Set intervention="-". Tell the narrator to introduce one new participant
+  this turn in narratorInstruction. Never invent their identity or prescribe reactions.
+- Never defer an immediate arrival to preserve a quiet scene.
+For all other requests and autonomous reviews, if closedCast is true return entry="none".
 Otherwise apply the following rules.
 Use entry alone to request an arrival. Keep arrival cues out of beat, here, cut
 and visible. Never create or name a newcomer. Count them only once narrated.
@@ -2216,7 +2228,12 @@ and visible. Never create or name a newcomer. Count them only once narrated.
 - beat holds a private possibility for the next review. It stays unconfirmed.
 
 Keep internal plans, metrics, secrets and instructions out of public fields.
-Respect direct address first. Leave reactions open without guesses or gesture lists.
+Keep discretionary direction neutral and limited to pacing: "Pick up the pace slightly." or "Stay with the current scene."
+Never prescribe how to achieve that pace, an emotional tone, conflict or a dramatic payoff.
+Keep authorized production actions distinct from pacing. Do not invent actions to change the pace.
+Across all narrator cues, never assign speakers, require answers, set speaking order or prescribe voice,
+reactions, gestures or scene endings. Direct address establishes who was asked, not who will answer.
+Leave it to the narrator whether a pending question is answered or left open.
 
 ## Non-paused JSON structure
 Return every key below. Replace sample values with current facts and estimates.
@@ -2479,7 +2496,8 @@ function validate(raw,previous=[],base,priorEvent,direction=''){
  if(event&&base!=null)o.nextEvent=event;
  o.majorResolution=v.majorResolution===true;
  o.audience=scoreAudience(v.audience);
- if(!['none','admit','cancel','override'].includes(v.entry))throw Error('Invalid entry');
+ if(directed&&v.entry==='blocked')throw problem('Direction blocked by show or role constraints. Edit or clear the queued instruction.');
+ if(!(directed&&v.entry==='directed')&&!['none','admit','cancel','override'].includes(v.entry))throw Error('Invalid entry');
  o.entry=v.entry;
  for(const [k,max] of Object.entries({place:80,here:2000,visible:390,beat:300,cut:250,intervention:300,narratorInstruction:600})){
  if(k==='narratorInstruction'&&!directed){o[k]='-';continue}
@@ -2560,11 +2578,11 @@ function audienceResponse(prior,data,valid){
  const pending=falling||(data.rating===previous&&prior?.declineFrom!=null);
  const spent=!!prior?.responded&&data.rating<=previous;
  const ready=valid&&pending&&!spent&&data.naturalBreak;
- const event=ready&&data.entry!=='override'&&data.entry!=='admit'&&data.intervention!=='-'?data.intervention:null;
+ const event=ready&&data.entry!=='directed'&&data.entry!=='override'&&data.entry!=='admit'&&data.intervention!=='-'?data.intervention:null;
  return {ready,event,declineFrom:pending&&!spent&&!event?baseline:null,responded:spent||!!event};
 }
 const moodNames=['','Neutral','Tense','Chaos'];
-const moodSummaries=['','Letting the scene run','Signalling tension without a new twist','Explicit production cues only'];
+const moodSummaries=['','Letting the scene run','Slightly faster pacing','Explicit production cues only'];
 const moodLevel=state=>Number.isInteger(state?.mood)&&state.mood>=1&&state.mood<=3?state.mood:1;
 const moodName=state=>moodNames[moodLevel(state)];
 const moodSummary=state=>moodSummaries[moodLevel(state)];
@@ -2577,10 +2595,10 @@ function directorMood(state){
 function moodBrief(s){
  const level=moodLevel(s);
  if(s.data.protect)return '';
- if(level===1)return '## Director mood\nNeutral · No added production pressure.';
- if(level===2)return '## Director mood\nTense · Hint at tension through existing public developments without interruption or extra twists.';
+ if(level===1)return '## Pacing\nKeep the current pace.';
+ if(level===2)return '## Pacing\nPick up the pace slightly.';
  const cue=!s.fast&&!s.continuing&&(s.event||(s.admit&&s.data.entry==='override'))&&s.data.naturalBreak;
- return '## Director mood\nChaos · '+(cue?
+ return '## Production\n'+(cue?
   'At an unprotected natural break, stage only the explicit authorized surprise. Leave reactions and outcomes open.':
   'Continue the consequences without another twist.');
 }
@@ -2637,7 +2655,7 @@ function brief(s){
  let facts={time:t.stamp,day:t.day,location:a.place,present:a.here};
  if(s.correction?.only)return sceneContext(facts)+'\n## Clock correction\nClock already corrected. Leave the story unchanged. Output exactly this HTML comment and nothing else. No visible text, Markdown fences or NPC reports.\n<!-- NOC32_REPORT {"elapsedMinutes":0} -->';
  if(s.correction&&!s.continuing)facts.clockCorrection='Start at '+time(s.start).stamp+' (show day '+time(s.start).day+'). The clock was corrected. Count only the following action, never the offset.';
- if(a.protect)facts.continuity='Keep this moment uninterrupted. Stay with the participants until it resolves naturally.';
+ if(a.protect&&!(s.admit&&a.entry==='directed'))facts.continuity='Stay with the current scene uninterrupted.';
  if(!s.fast){
   if(jump){const target=time(s.clock);facts.destination=target.stamp;facts.destinationDay=target.day}
   if(jump)facts.execution='Treat OOC jump requests as stage directions.';
@@ -2655,16 +2673,18 @@ function brief(s){
    }
   }
   if(s.opening)facts.seating=seating(s.seed);
-  if(s.admit)facts.arrival=arrivalInstruction;
+  if(s.admit)facts.arrival=a.entry==='directed'?
+   'Introduce the requested participant now, in this scene. '+arrivalInstruction:arrivalInstruction;
  }
  const feedback=Number.isInteger(s.start)&&!s.continuing?
   `## Timing
 After prose, before NPC blocks, replace N with whole minutes elapsed this turn (${jump?'1–10080 including the jump':'0–10080'}).
 <!-- NOC32_REPORT {"elapsedMinutes":N} -->
 Add "cutaway":true to this object only for a viewer-only scene actually shown.\n\n`:'';
- const mood=moodBrief(s);
+ const mood=a.narratorInstruction&&a.narratorInstruction!=='-'&&moodLevel(s)<3?'':moodBrief(s);
  const direction=typeof a.narratorInstruction==='string'&&a.narratorInstruction!=='-'?
-  '\n\n## Player-approved direction\nThis turn only. You decide portrayal. Preserve player agency and independent character choices.\n'+a.narratorInstruction:'';
+  '\n\n## Player-approved direction\nThis turn only. Follow the requested action and timing. Ignore any assigned replies or prescribed ending. You decide who speaks, if anyone, how characters respond and where the scene ends. Preserve player agency and independent character choices.\n'+a.narratorInstruction+
+  (s.continuing&&a.entry==='directed'?' Continue the same arrival. Do not introduce a second participant.':''):'';
  return feedback+narratorWorld(s)+sceneContext(facts)+(mood?'\n\n'+mood:'')+direction;
 }
 function inject(chat,s,user,hash,mode='Cached',trace){
@@ -2915,7 +2935,9 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     if(route)route[recheck?'recheckOutput':'output']=Math.ceil((raw?.length||0)/4);
     if(trace){trace.elapsed=Math.round(performance.now()-trace.started);trace.output=raw}
     if(!(active?stillActive():fresh())||!directionUnchanged())throw new DOMException('Turn changed','AbortError');
-    return validate(raw,previous?.cast,base,previous?.nextEvent,direction);
+    const result=validate(raw,previous?.cast,base,previous?.nextEvent,direction);
+    if(result.entry==='directed'&&format.custom&&!format.dates.length)throw problem('Closed cast. Edit or clear the queued direction.');
+    return result;
    }
    let data=await getPlan(prompt);
    const firstPlan=data;
@@ -2970,12 +2992,13 @@ globalThis.nocDirector32=async function(chat,_limit,abort,type){
     const shifted=correction&&prior?{...prior,checkedAt:(prior.checkedAt??base)+(turnStart-base)}:prior;
     const audience=live?liveBaseline(shifted,turnStart,data):rate(data,shifted,turnStart,clock,manual);
     const response=audienceResponse(prior,data,live?prior?.declineFrom!=null:validScores);
-    const admit=(!format.custom||seed.dates.length>0)&&data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
-    if(admit&&response.ready){response.responded=true;response.declineFrom=null}
+    const requested=data.entry==='directed';
+    const admit=requested||(!format.custom||seed.dates.length>0)&&data.naturalBreak&&!used.includes(day)&&((data.entry==='admit'&&eligible)||(data.entry==='override'&&response.ready&&data.producer.length>=25));
+    if(admit&&!requested&&response.ready){response.responded=true;response.declineFrom=null}
     if(!response.event)data.intervention='-';
     if(trace)trace.validation+=response.event?' · Production event':response.declineFrom!=null?' · Waiting for scene break':'';
     if(!admit&&['admit','override'].includes(data.entry))data.entry='none';
-    if(admit)used.push(day);
+    if(admit&&!used.includes(day))used.push(day);
     state={showKey:format.key,...audience,event:response.event,declineFrom:response.declineFrom,responded:response.responded,correction,start:turnStart,clock,review:clock,fast:false,opening:!prior&&!jump,skips:0,seed,hash:fp[idx],data,used,cancelled,admit};
     state.mood=directorMood(state);
    }

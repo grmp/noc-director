@@ -99,6 +99,10 @@ Select **Direct** in the dashboard to write an optional production, scene-focus 
 
 Queuing forces a full Director review even when short-turn reuse or the Active review filter would otherwise apply. The raw text goes only to the configured Director model as `playerDirection`. The Director formulates a separate, validated `narratorInstruction` of at most 600 characters; the raw text is not forwarded to the narrator and is not added to Decision routing, observation, timing checks or live-audience requests. The narrator receives only the generated instruction under **Player-approved direction**, within its existing responsibilities. Player choices, independent character decisions and NPC ownership remain open.
 
+Starting with 3.29.0, queued directions take priority over discretionary production preferences. For example, queue “Introduce one new contestant immediately.” In an open cast, the narrator should introduce them this turn even during a protected scene, outside scheduled days or without a ratings decline. The day counts toward future automatic spacing. Custom shows without arrival days stay closed. A reported conflict leaves the request queued for editing. Check **Last Director instruction** because the model can misinterpret free text. Replace index.js and manifest.json together and reload before queuing.
+
+In 3.29.1 the Director is instructed to pass along only the requested scope. Asking for an arrival leaves the narrator free to decide who answers a pending question, whether anyone speaks and where the scene ends.
+
 The direction applies to one turn only. Regeneration, swipes and Continue reuse the saved generated instruction for that same turn without another Director call; later turns do not inherit it. Cached replies do not consume a newly queued direction. Previews send `playerDirection: null` and leave both queue and chat unchanged. OOC pauses, clock clarifications, clock-only corrections, invalid reviews, soft fallback and strict failures leave the direction queued. Changing the queued value asynchronously during a review aborts that review instead of applying a different direction.
 
 The raw queue is session-only, isolated by character and chat, and cleared by reloading. It is never written to chat metadata. After successful story processing the queue is consumed. The generated instruction is saved in `extra.nocDirector32.data.narratorInstruction` and the turn's `extra.noc33Instruction`, so it remains available for same-turn reuse and appears in chat exports and **Last Director instruction**.
@@ -111,7 +115,7 @@ An announced event without a start shows **No time yet**. A time without a publi
 
 For a new arrival, the narrator gives the participant a goal and something already in progress, such as looking for their room.
 
-An orange clapperboard flashes once when the Director sends a surprise event or an unscheduled arrival to the narrator. It stays visible until you send your next message, even if you continue or regenerate the reply. It signals the instruction, not confirmation that the narrator carried it out. Routine reviews, scheduled arrivals and cutaways leave it hidden. Click the clapperboard to read just the instruction. Click outside the window or press Escape to close it. For an unscheduled arrival, the instruction asks the narrator to create a participant and leaves their identity open.
+An orange clapperboard flashes once when the Director sends a surprise event or an autonomous override arrival to the narrator. It stays visible until you send your next message, even if you continue or regenerate the reply. It signals the instruction, not confirmation that the narrator carried it out. Routine reviews, scheduled arrivals and cutaways leave it hidden. Click the clapperboard to read just the instruction. Click outside the window or press Escape to close it. For an unscheduled arrival, the instruction asks the narrator to create a participant and leaves their identity open.
 
 ### Compact dashboard
 
@@ -202,12 +206,14 @@ Only player messages that reach the generation interceptor can be reviewed. Slas
 
 ### Director mood (3.20.0)
 
+Since 3.29.2, mood labels stay on the dashboard. The narrator gets neutral pacing guidance. Protected scenes stay uninterrupted, and a queued direction replaces default pacing advice.
+
 Director mood is a chat-local production state, not another model vote. The dashboard and the narrator instruction use the same saved plan. The indicator names no planned event or outcome; production details remain in **Decision Log · spoilers**.
 
 | Level | Current Director state | Narrator behavior |
 | --- | --- | --- |
 | **1 · Neutral** | No decline or response is pending and no surprise is authorized. | Let the scene run without added production pressure or unexpected events. |
-| **2 · Tense** | A measured decline is waiting for a natural break, or an earlier response is still playing out. | Signal tension indirectly through established public show elements, atmosphere and existing consequences. Do not expose metrics or invent another twist. |
+| **2 · Tense** | A measured decline is waiting for a natural break, or an earlier response is still playing out. | Pick up the pace slightly. The narrator chooses how. |
 | **3 · Chaos** | This full review authorized an intervention or override arrival at a genuine natural break in an unprotected scene. | Stage only that explicit surprise. Leave acceptance, reactions, independent characters and outcomes open. |
 
 A full review calculates the level after the existing production gates. Short turns, cached plans, regeneration, swipes and continuations inherit it; continuations do not repeat a surprise. Clock-only corrections preserve it. If a timing report reverses a scheduled rating check, the previous mood is restored with that check.

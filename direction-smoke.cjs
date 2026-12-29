@@ -41,6 +41,23 @@ async function run(type='normal',fail=false){
 (async()=>{
  const raw='RAW PLAYER TEXT: increase pressure around the group decision';
  const generated='Build tension around the established group decision without choosing its outcome.';
+ // A directed arrival bypasses autonomous gates without inventing a scene break.
+ reset();queue('Sofort einen neuen Teilnehmer einziehen lassen.');
+ Object.assign(data,{protect:true,entry:'directed',narratorInstruction:'Bring in a new contestant immediately.'});
+ const arrival=await run();
+ assert.equal(plan().admit,true);assert.equal(plan().data.naturalBreak,false);
+ assert.equal(plan().used.length,1);assert.equal(queued(),'');
+ assert.match(arrival,/Introduce the requested participant now/);
+ assert(!arrival.includes('uninterrupted'));
+ assert.throws(()=>env.validate(JSON.stringify(data),[],1235,null,''),/Invalid entry/);
+ chat.push({mes:'A newcomer arrives.'});
+ assert.match(await run('continue'),/Do not introduce a second participant/);
+ reset();ctx.chatMetadata.nocShow={enabled:true,format:'custom',description:'Closed house',dates:[]};
+ queue(raw);data.entry='directed';data.narratorInstruction='Introduce someone now.';
+ await run();assert.equal(queued(),raw);assert.equal(plan(),undefined);
+ delete ctx.chatMetadata.nocShow;
+ reset();queue(raw);data.entry='blocked';
+ await run();assert.equal(queued(),raw);assert.equal(plan(),undefined);
  // Ordinary reviews have an explicit null payload and no narrator direction.
  reset();
  const ordinary=await run();
@@ -56,6 +73,9 @@ async function run(type='normal',fail=false){
  assert.equal(calls,2);assert.equal(plan().fast,false);
  assert.equal(payload.playerDirection,raw);assert(rawPrompt.includes(raw));
  assert.match(directed,/## Player-approved direction/);assert(directed.includes(generated));
+ assert.match(system,/never assign speakers, require answers/);
+ assert.match(directed,/You decide who speaks, if anyone/);
+ assert(!directed.includes('## Pacing'));
  assert(!directed.includes(raw));assert(!JSON.stringify(chat).includes(raw));
  assert.equal(plan().data.narratorInstruction,generated);assert.equal(queued(),'');
  // Regeneration and swipes reuse the identical saved turn without a model call.

@@ -261,7 +261,7 @@ const watchdog=setTimeout(()=>{throw Error('Live test stalled')},5000);
  assert.equal(scene().s.mood,1,'live ratings do not rewrite the committed mood');
  mode='ok';chat.push({is_user:true,mes:'Next scene.'});await run();
  assert.equal(scene().s.mood,2);assert.equal(audienceCount(),beforeMoodRequests+1);
- assert.match(chat.at(-1).extra.noc33Instruction.text,/## Director mood\nTense/);
+ assert.match(chat.at(-1).extra.noc33Instruction.text,/## Pacing\nPick up the pace slightly/);
  delete ctx.chatMetadata.nocAudience;
  // An unscored swipe holds the last committed rating without changing its baseline.
  chat.splice(0,chat.length,{mes:'16:42 Day #3'},{is_user:true,mes:'I arrive.'});
