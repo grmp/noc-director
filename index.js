@@ -107,6 +107,7 @@ async function effortOverride(c,profile,level){
  // this payload at JSON serialization, without touching shared settings or fetch.
  return { ...(level!=='none'?{reasoning_effort:value}:{}) ,toJSON(){
   const {toJSON,...data}=this;
+  if(level==='none')delete data.reasoning_effort;
   const params=custom?data:{...data.additional_parameters};
   const include=custom?'custom_include_body':'include_body';
   const exclude=custom?'custom_exclude_body':'exclude_body';

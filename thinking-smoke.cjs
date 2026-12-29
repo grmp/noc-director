@@ -183,9 +183,10 @@ async function run(){
    return {content:'OK'};
   });
   c.CONNECT_API_MAP.openai.source=source;
-  for(const [level,value] of Object.entries({auto:'high',min:'minimal',low:'low',medium:'medium',high:'high',max:'xhigh'})){
+  for(const [level,value] of Object.entries({auto:'high',none:undefined,min:'minimal',low:'low',medium:'medium',high:'high',max:'xhigh'})){
    await sandbox.request(c,{profile:'p1',reasoningEffort:level},'sys','prompt',100,null,stream?()=>{}:null);
    assert.equal(body.reasoning_effort,value);
+   if(level==='none')assert(!Object.prototype.hasOwnProperty.call(body,'reasoning_effort'),source+' should omit inherited reasoning_effort for none');
    assert.equal(JSON.stringify(profile),original);
    if(level==='auto'){assert.deepEqual(body,{...profile,reasoning_effort:'high'});continue}
    const include=JSON.parse(custom?body.custom_include_body:body.additional_parameters.include_body);
